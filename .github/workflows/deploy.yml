@@ -7,21 +7,16 @@ on:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
 
     steps:
-      - name: Deploy to Server
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: <server-ip>
-          username: root
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            cd /home/jntugv-pay/htdocs/pay.jntugv.edu.in/
-            git stash
-            git pull origin main
-            npm run install-all
-            npm run build
-            
-            # Restart backend (modify according to your specific setup, e.g. pm2 or systemctl)
-            pm2 restart all || echo "PM2 not found or no process to restart"
+      - name: Deploy Code
+        run: |
+          cd /home/jntugv-pay/htdocs/pay.jntugv.edu.in/jntugv_epay
+          git stash
+          git pull origin main
+          npm run install-all
+          npm run build
+          
+          # Restart backend
+          pm2 restart all || echo "PM2 not found or no process to restart"
