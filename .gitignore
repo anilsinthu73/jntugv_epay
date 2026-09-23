@@ -110,3 +110,11 @@ temp/
 # Additional for full-stack
 backend/logs/
 frontend/dist/
+
+# Local development TLS certificates and generated integration artifacts
+backend/certs/
+backend/sbiepay-integration-verification-log.txt
+frontend/vite.config.mjs.timestamp-*.mjs
+
+# Local tunnelling binary
+ngrok.exe

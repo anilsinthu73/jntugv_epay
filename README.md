@@ -34,6 +34,10 @@ The application consists of a React frontend and a Node.js/Express backend.
 Create `.env` files in both `frontend` and `backend` directories.
 See `.env.example` (if available) for required variables like `DB_HOST`, `DB_USER`, `DB_PASS`, `SBI_MERCHANT_ID`, etc.
 
+Payment initiation is fail-closed. Set `PAYMENTS_ENABLED=true` only after SBI has activated the live merchant credentials and whitelisted the public callback and return URLs. `SBI_ENVIRONMENT=LIVE` selects the live SBI SDK and hosted payment endpoint.
+
+The deployed frontend currently uses `src/MaintenanceApp.jsx` as its entry component. To reopen the portal after approval, change the import and rendered component in `src/main.jsx` back to `App`.
+
 ### Running Development Servers
 
 1. **Frontend**:
@@ -75,4 +79,4 @@ To enable the auto-deployment, ensure the following secret is configured in your
 - `SSH_PRIVATE_KEY`: The SSH private key for `root` access to the production server.
 
 ## Contact
-For issues, please contact the JNTU-GV IT department.
+For issues, please contact the JNTU-GV DMC department.

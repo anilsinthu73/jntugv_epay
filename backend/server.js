@@ -4,7 +4,6 @@ const helmet = require("helmet");
 const bodyParser = require("body-parser");
 const morgan = require("morgan");
 const { sequelize } = require("./src/models");
-const axios = require("axios");
 
 const paymentRoutes = require("./src/routes/payments");
 const systemRoutes = require("./src/routes/system");
@@ -53,13 +52,14 @@ app.use(helmet({
 }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
-app.use(morgan("dev"));
+if (process.env.NODE_ENV !== "production") app.use(morgan("dev"));
 
-// API Routes
 // API Routes
 app.use("/api/payment", paymentRoutes);
 app.use("/api/system", systemRoutes);
-app.use("/api/mock-bank", mockBankRoutes);
+if (process.env.NODE_ENV !== "production") {
+  app.use("/api/mock-bank", mockBankRoutes);
+}
 
 
 

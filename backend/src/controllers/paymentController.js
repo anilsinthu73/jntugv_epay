@@ -129,7 +129,6 @@ const { PaymentInitiateSchema } = require("../validators/paymentValidator");
 exports.initiatePayment = async (req, res) => {
   try {
     const validatedData = PaymentInitiateSchema.parse(req.body);
-    console.log("INITIATE PAYLOAD:", validatedData);
     const data = await paymentService.initiate(validatedData);
     res.json(data);
   } catch (err) {
@@ -143,7 +142,6 @@ exports.initiatePayment = async (req, res) => {
 
 exports.initiatePaymentView = async (req, res) => {
   try {
-    console.log("INITIATE (GET) PAYLOAD:", req.query);
     // Treat GET params as the payload
     const validatedData = PaymentInitiateSchema.parse(req.query);
     const data = await paymentService.initiate(validatedData);

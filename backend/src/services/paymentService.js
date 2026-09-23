@@ -6,6 +6,12 @@ const fs = require("fs/promises");
 const path = require("path");
 const aes = new AES256();
 
+function getSbiEnvironment() {
+  return String(process.env.SBI_ENVIRONMENT || "SANDBOX").toUpperCase() === "LIVE"
+    ? "LIVE"
+    : "SANDBOX";
+}
+
 const verificationLogPath = path.resolve(__dirname, "../../sbiepay-integration-verification-log.txt");
 
 const nowIst = () => new Date().toLocaleString("en-IN", {
@@ -269,12 +275,11 @@ exports.initiate = async (data) => {
   const isBankHostedTestPage = (url) => /sbiuat\.bank\.in\/secure\/(?:sucess3|fail3)\.jsp/i.test(String(url || ""));
 
   try {
-    // Using LIVE TESTKIT credentials and Hosted Form code as requested for Multi Account Settlement
     const sbiePayClient = new SBIEPayClient({
       apiKey: process.env.SBI_MERCHANT_ID,
       apiSecret: process.env.SBI_MERCHANT_KEY,
       encryptionKey: process.env.SBI_ENCRYPTION_KEY_BASE64
-    }, 'SANDBOX', true);
+    }, getSbiEnvironment(), false);
 
     const merchantId = data.merchantId || process.env.SBI_MERCHANT_ID;
     const aggregatorId = data.aggregatorId || process.env.SBI_AGGREGATOR_ID || "SBIEPAY";
@@ -298,9 +303,6 @@ exports.initiate = async (data) => {
 
     // Build the pipe-separated singleRequest string as per Bank Shared Code
     const singleRequest = `${merchantId}|${operatingMode}|${merchantCountry}|${merchantCurrency}|${TotalDueAmount}|${Otherdetail}|${successUrl}|${failUrl}|${aggregatorId}|${merchantOrderNo}|${merchantCustomerId}|${paymode}|${accessMedium}|${transactionSource}`;
-    console.log("========== UNENCRYPTED PAYLOADS ==========");
-    console.log("SINGLE REQUEST:", singleRequest);
-
     // Handle the Multi-Account Splits (support both camelCase and snake_case naming)
     const multiAccountsStr = (
       data.multiAccountInstructionDtls ||
@@ -308,25 +310,10 @@ exports.initiate = async (data) => {
       process.env.SBI_MULTI_ACCOUNT_INSTRUCTION_DTLS ||
       "{AMOUNT}|INR|GRPT"
     ).replace(/{AMOUNT}/g, data.amount);
-    console.log("MULTI ACCOUNT DETAILS:", multiAccountsStr);
-    console.log("==========================================");
-
-    console.log("ENCRYPTING HOSTED FORM PAYLOAD USING Encryptor.js (AES-256-CBC)");
-
     // Encrypt using Encryptor.js as requested
     const encryptionKey = data.encryptionKey || data.keyArray || process.env.SBI_ENCRYPTION_KEY_BASE64;
     const encryptTrans = aes.encrypt(singleRequest, encryptionKey);
     const encryptMAId = aes.encrypt(multiAccountsStr, encryptionKey);
-
-    console.log("========== TRANSACTION ENCRYPTION LOGGING ==========");
-    console.log("UNENCRYPTED SINGLE REQUEST:", singleRequest);
-    console.log("ENCRYPTED SINGLE REQUEST (EncryptTrans):", encryptTrans);
-    console.log("DECRYPTED VERIFICATION:", aes.decrypt(encryptTrans, encryptionKey));
-    console.log("--------------------------------------------------");
-    console.log("UNENCRYPTED MULTI ACCOUNT:", multiAccountsStr);
-    console.log("ENCRYPTED MULTI ACCOUNT (MultiAccountInstructionDtls):", encryptMAId);
-    console.log("DECRYPTED VERIFICATION:", aes.decrypt(encryptMAId, encryptionKey));
-    console.log("====================================================");
 
     let actionUrl = "https://test.epay.sbiuat.bank.in/secure/AggregatorHostedListener";
     if (process.env.SBI_ENVIRONMENT === "LIVE") {
@@ -339,10 +326,6 @@ exports.initiate = async (data) => {
       ["Aggregator ID", aggregatorId],
       ["Amount", TotalDueAmount],
       ["Action URL", actionUrl],
-      ["Plain Transaction Request", singleRequest],
-      ["EncryptTrans", encryptTrans],
-      ["Plain Multi Account Instruction", multiAccountsStr],
-      ["MultiAccountInstructionDtls", encryptMAId],
       ["Form Field merchIdVal", merchantId],
       ["Success URL", successUrl],
       ["Failure URL", failUrl]
@@ -523,7 +506,7 @@ exports.verifyTransactionWithBank = async (merchantTxnId) => {
     apiKey: process.env.SBI_MERCHANT_ID,
     apiSecret: process.env.SBI_MERCHANT_KEY,
     encryptionKey: process.env.SBI_ENCRYPTION_KEY_BASE64
-  }, 'SANDBOX', true);
+  }, getSbiEnvironment(), false);
 
   try {
     const existingTxn = await Payment.findOne({ where: { merchantTxnId } });
@@ -546,11 +529,6 @@ exports.verifyTransactionWithBank = async (merchantTxnId) => {
 
     // Order inquiry API
     const apiResponse = await sbiePayClient.order.transactionOrders(payload);
-
-    console.log("========== SBI INQUIRY RESPONSE LOGGING ==========");
-    console.log("MERCHANT TXN ID:", merchantTxnId);
-    console.log("RAW API RESPONSE:", JSON.stringify(apiResponse, null, 2));
-    console.log("==================================================");
 
     // Check if valid bank response
     if (apiResponse && apiResponse.status === 1 && apiResponse.data && apiResponse.data.length > 0) {
@@ -624,11 +602,6 @@ exports.decodeReturnPayload = async (encryptedPayload) => {
 
     // Decrypt using Encryptor.js
     const decrypted = aes.decrypt(encryptedPayload, encryptionKey);
-
-    console.log("========== SBI RESPONSE DECRYPTION LOGGING ==========");
-    console.log("ENCRYPTED TRANSACTION FROM SBI:", encryptedPayload);
-    console.log("DECRYPTED TRANSACTION FROM SBI:", decrypted);
-    console.log("====================================================");
 
     return await buildReturnPayload(decrypted, encryptedPayload);
   } catch (error) {
