@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
 import { isValidHTNo } from "../../utils/validations";
 import { initiatePayment } from "../../api/paymentApi";
@@ -47,6 +48,7 @@ export function HostelsForm() {
         <Input label="Mobile" type="tel" value={mobile} onChange={e => setMobile(e.target.value)} required />
         <Input label="Room No" value={room} onChange={e => setRoom(e.target.value)} />
         <Input label="Amount (INR)" type="number" value={amount} onChange={e => setAmount(e.target.value)} required />
+        <PaymentPolicyConsent />
         <button className="primary" type="submit">Pay</button>
       </form>
       {paymentData && <form ref={formRef} method={paymentData.method || "POST"} action={paymentData.action} style={{ display: 'none' }}>{Object.entries(paymentData.fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}</form>}

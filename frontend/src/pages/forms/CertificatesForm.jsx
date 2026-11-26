@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
@@ -244,6 +245,7 @@ export function CertificatesForm() {
             <div>Fee Amount: <span className="font-medium">₹{amount}</span></div>
           </div>
 
+          <PaymentPolicyConsent />
           {/* Submit Button */}
           <Button className="mt-6 w-full text-center">
             Proceed to Secure Payment →

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
@@ -224,6 +225,7 @@ export function ChallanForm() {
           </div>
 
           <div className="mt-5">
+            <PaymentPolicyConsent />
             <Button type="submit" disabled={processing} className="w-full">
               {processing ? "Initiating payment..." : "Proceed to Payment"}
             </Button>

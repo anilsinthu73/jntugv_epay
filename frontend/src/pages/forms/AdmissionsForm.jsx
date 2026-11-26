@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
 import { initiatePayment } from "../../api/paymentApi";
 
@@ -222,6 +223,7 @@ export function AdmissionsForm() {
         />
 
         {/* SUBMIT BUTTON */}
+        <PaymentPolicyConsent />
         <button type="submit" className="primary w-full py-2 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700">
           Proceed to Payment
         </button>

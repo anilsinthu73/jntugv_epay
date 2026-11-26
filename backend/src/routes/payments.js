@@ -2,17 +2,16 @@ const express = require("express");
 const router = express.Router();
 const paymentController = require("../controllers/paymentController");
 
-function requirePaymentsEnabled(req, res, next) {
-  if (process.env.PAYMENTS_ENABLED === "true") return next();
-
+function paymentsPaused(req, res) {
+  res.set("Cache-Control", "no-store");
   return res.status(503).json({
     error: "Payment initiation is temporarily paused",
     code: "JNTU-GV_PAY_PAUSE"
   });
 }
 
-router.post("/initiate", requirePaymentsEnabled, paymentController.initiatePayment);
-router.get("/initiate", requirePaymentsEnabled, paymentController.initiatePaymentView);
+router.post("/initiate", paymentsPaused);
+router.get("/initiate", paymentsPaused);
 router.post("/callback", paymentController.callbackHandler);
 router.post("/sbipush-response", paymentController.callbackHandler);
 router.get("/status/:merchantTxnId", paymentController.getPaymentStatus);

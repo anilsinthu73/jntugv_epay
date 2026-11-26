@@ -1,4 +1,5 @@
 import React from "react";
+import { policiesVisible, policyLinks } from "../policies/policyConfig";
 
 export function Footer() {
   return (
@@ -24,11 +25,9 @@ export function Footer() {
           <div>
             <h3 className="text-lg font-semibold text-white">Quick Links</h3>
             <ul className="mt-3 space-y-2 text-sm text-gray-400">
-              <li><a href="/exam-fee" className="hover:text-white transition">Examination Fees</a></li>
-              <li><a href="/certificates" className="hover:text-white transition">Certificate Services</a></li>
-              <li><a href="/phd-fee" className="hover:text-white transition">Ph.D Scholar Fees</a></li>
-              <li><a href="/affiliation" className="hover:text-white transition">Affiliation Payments</a></li>
-              <li><a href="/challan" className="hover:text-white transition">Direct Challans</a></li>
+              <li><a href="/">Home</a></li>
+              <li><a href="/about">About the portal</a></li>
+              <li><a href="/faq">Frequently asked questions</a></li>
               <li><a href="/contact" className="hover:text-white transition">Contact Support</a></li>
             </ul>
           </div>
@@ -47,12 +46,24 @@ export function Footer() {
               <a href="mailto:support@jntugv.edu.in" className="text-blue-400 hover:underline">
                 support@jntugv.edu.in
               </a>
-              <br />
-              ☎️ Phone: +91-XXXXXXXXXX
             </div>
           </div>
 
         </div>
+
+        {policiesVisible && (
+          <nav aria-labelledby="footer-payment-policies" className="mt-8 border-t border-gray-700 pt-6">
+            <h3 id="footer-payment-policies" className="font-semibold text-white">Payment policies</h3>
+            <ul className="mt-3 grid gap-4 text-sm sm:grid-cols-3">
+              {policyLinks.map(({ href, label, description }) => (
+                <li key={href}>
+                  <a href={href} className="underline hover:text-white">{label}</a>
+                  {description && <p className="mt-1 text-gray-400">{description}</p>}
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
 
         {/* FOOTER BOTTOM TEXT */}
         <div className="border-t border-gray-700 mt-10 pt-4 text-center text-xs text-gray-500">

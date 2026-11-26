@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Button } from "../../components/Button";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
@@ -242,6 +243,7 @@ export function PhDFeeForm() {
             </div>
           )}
 
+          <PaymentPolicyConsent />
           <Button disabled={processing} className="w-full mt-4">
             {processing ? "Processing..." : "Proceed to Payment →"}
           </Button>

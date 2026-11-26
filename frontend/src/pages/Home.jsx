@@ -1,5 +1,6 @@
 import React from "react";
 import { CardTile } from "../components/CardTile";
+import { policiesVisible, policyLinks } from "../policies/policyConfig";
 
 export function Home() {
   return (
@@ -61,14 +62,27 @@ export function Home() {
         <CardTile to="/admissions" title="Admissions" desc="New admissions & special category fees" icon="🎟️" accent="amber" />
         <CardTile to="/affiliation" title="Affiliation Fees" desc="College affiliation & inspections" icon="🏛️" accent="rose" />
         <CardTile to="/challan" title="Direct Challans" desc="Other challans, fines & miscellaneous" icon="💳" accent="teal" />
-        <CardTile to="/test-multi-account" title="Test Multi-Account" desc="Test splits (For dev only)" icon="🧪" accent="gray" />
-       <CardTile to="/test-sbi-epay" title="Test SBI ePay" desc="Test SBI ePay flow (For dev only)" icon="🧪" accent="gray" />
         <CardTile to="/faq" title="FAQ" desc="Frequently asked questions" icon="❓" accent="indigo" />
-        <CardTile to="/terms" title="Terms & Conditions" desc="Legal terms and conditions" icon="📄" accent="green" />
-        <CardTile to="/privacy" title="Privacy Policy" desc="Data protection and privacy rights" icon="🔒" accent="yellow" />
+        {!policiesVisible && <CardTile to="/terms" title="Terms & Conditions" desc="Legal terms and conditions" icon="📄" accent="green" />}
+        {!policiesVisible && <CardTile to="/privacy" title="Privacy Policy" desc="Data protection and privacy rights" icon="🔒" accent="yellow" />}
 
       </div>
 
+      {policiesVisible && (
+        <nav aria-labelledby="home-payment-policies" className="mb-10 rounded-2xl border border-blue-100 bg-blue-50 p-5">
+          <h2 id="home-payment-policies" className="text-xl font-semibold text-slate-900">Payment policies</h2>
+          <ul className="mt-4 grid gap-3 md:grid-cols-3">
+            {policyLinks.map(({ href, label, description }) => (
+              <li key={href}>
+                <a href={href} className="block h-full rounded-xl border border-blue-100 bg-white p-4 hover:border-blue-500 focus-visible:outline focus-visible:outline-blue-600">
+                  <span className="font-semibold text-blue-900 underline underline-offset-2">{label}</span>
+                  <span className="mt-1 block text-sm text-slate-600">{description}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
 
       {/* ===================================================== */}
       {/* ================= SECURITY SECTION =================== */}
@@ -157,7 +171,7 @@ export function Home() {
           <li>Fees once paid are usually non-refundable, unless technical or duplicate transactions occur.</li>
           <li>Refund requests must be submitted to the Finance Section with proof.</li>
           <li>Approved refunds are credited back to the same bank account used for payment.</li>
-          <li>Refunds may take 7–14 working days depending on SBI settlement timings.</li>
+          <li>Refund processing times depend on University verification, approval, and bank processing.</li>
         </ul>
 
         <p className="text-xs text-gray-500 mt-4 italic">

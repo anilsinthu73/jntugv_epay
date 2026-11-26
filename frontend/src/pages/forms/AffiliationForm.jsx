@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
@@ -125,6 +126,7 @@ export function AffiliationForm() {
             required
           />
 
+          <PaymentPolicyConsent />
           <Button type="submit" className="mt-3">
             Proceed to Payment
           </Button>

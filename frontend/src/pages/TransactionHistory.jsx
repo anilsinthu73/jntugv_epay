@@ -56,7 +56,7 @@ export function TransactionHistory() {
       )}
 
       {transactions.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto rounded-lg" tabIndex={0} role="region" aria-label="Transaction history results">
           <table className="min-w-full text-left bg-white border border-gray-200 rounded-lg overflow-hidden">
             <thead className="bg-gray-100 text-gray-700 text-sm uppercase font-semibold">
               <tr>

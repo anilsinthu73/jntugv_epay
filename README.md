@@ -54,6 +54,10 @@ The deployed frontend currently uses `src/MaintenanceApp.jsx` as its entry compo
    ```
    Runs on `http://localhost:4000` (default).
 
+## Payment policy review
+
+The policy pages are available at `/privacy-policy` and `/refund-policy`, with the existing terms at `/terms-and-conditions`. The frontend production configuration enables these pages, their home and footer links, and the required payment-form checkbox through `VITE_EPAY_POLICIES_APPROVED=true`. Confirm the effective dates and support details before deploying. This switch is independent of payment activation.
+
 ## API Documentation
 Detailed API documentation for payment initiation endpoints can be found in [API_DOCS.md](./API_DOCS.md).
 

@@ -1,155 +1,63 @@
-import React, { useState, useEffect } from "react";
-import { NavLink, Link } from "react-router-dom";
+import React, { useRef } from "react";
+import { Link, NavLink } from "react-router-dom";
+import { policiesVisible, policyLinks } from "../policies/policyConfig";
+
+const support = [
+  ["/history", "Transaction history"],
+  ["/faq", "Frequently asked questions"],
+  ["/contact", "Contact support"],
+  ["/about", "About the portal"]
+];
 
 export function Header() {
-  const [scrolled, setScrolled] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-
-  // Add shadow + shrink on scroll
-  useEffect(() => {
-    const handler = () => setScrolled(window.scrollY > 12);
-    window.addEventListener("scroll", handler);
-    return () => window.removeEventListener("scroll", handler);
-  }, []);
+  const menu = useRef(null);
+  const policies = policiesVisible
+    ? policyLinks.map(({ href, label }) => [href, label])
+    : [["/privacy", "Privacy Policy"], ["/terms", "Terms & Conditions"]];
 
   return (
     <>
-      <header
-        className={`
-        fixed top-0 inset-x-0 z-50
-        backdrop-blur-xl bg-white/90
-        transition-all duration-300
-        border-b border-gray-200
-        ${scrolled ? "shadow-lg" : "shadow-sm"}
-      `}
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between h-16">
-
-          {/* LEFT — BRANDING */}
-          <Link to="/" className="flex items-center gap-3 group">
-            <div className="
-              w-11 h-11 rounded-xl overflow-hidden border border-gray-300
-              shadow-md bg-white flex items-center justify-center
-              transition-transform duration-300 group-hover:scale-105
-            ">
-              <img
-                src="/jntugv-logo.png"
-                alt="JNTU-GV Logo"
-                className="w-full h-full object-contain p-1"
-              />
-            </div>
-
-            <div className="leading-tight">
-              <div className="font-semibold text-[17px] text-gray-900 tracking-tight">
-                JNTU-GV e-Payment Portal
-              </div>
-              <div className="text-[11px] text-gray-600">
-                Jawaharlal Nehru Technological University, Gurajada Vizianagaram
-              </div>
-            </div>
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white shadow-sm">
+        <div className="mx-auto flex min-h-16 max-w-screen-2xl items-center justify-between gap-3 px-3 py-2 sm:px-6">
+          <Link to="/" className="flex min-w-0 items-center gap-2 rounded-md sm:gap-3">
+            <img src="/jntugv-logo.png" alt="" width="44" height="44" className="h-11 w-11 shrink-0 object-contain" />
+            <span className="text-sm font-bold leading-tight text-slate-950 sm:text-lg">
+              JNTU-GV e-Payment Portal
+              <span className="hidden text-xs font-normal text-slate-600 md:block">
+                Jawaharlal Nehru Technological University Gurajada, Vizianagaram
+              </span>
+            </span>
           </Link>
-
-          {/* RIGHT — DESKTOP NAVIGATION */}
-          <nav className="hidden md:flex items-center gap-6 text-[15px] font-medium">
-            <DesktopNav to="/" label="Home" />
-            <DesktopNav to="/exam-fee" label="Exams" />
-            <DesktopNav to="/certificates" label="Certificates" />
-            <DesktopNav to="/phd-fee" label="Ph.D Fees" />
-            <DesktopNav to="/admissions" label="Admissions" />
-            <DesktopNav to="/history" label="History" />
-            <DesktopNav to="/about" label="About" />
-            <DesktopNav to="/test-sbi-epay" label="Test SBI ePay" />
-            <DesktopNav to="/test-multi-account" label="Test Multi-Account" />
-            <DesktopNav to="/faq" label="FAQ" />
-            <DesktopNav to="/terms" label="Terms" />
-            <DesktopNav to="/privacy" label="Privacy" />
-            <DesktopNav to="/contact" label="Contact" />
+          <nav aria-label="Main navigation" className="flex shrink-0 items-center gap-2 sm:gap-4">
+            <NavLink to="/history" className="hidden rounded-md px-3 py-3 text-sm font-semibold text-blue-900 hover:bg-blue-50 sm:block">Transaction history</NavLink>
+            <NavLink to="/contact" className="hidden rounded-md px-3 py-3 text-sm font-semibold text-blue-900 hover:bg-blue-50 lg:block">Contact support</NavLink>
+            <button type="button" aria-haspopup="dialog" aria-controls="portal-menu" onClick={() => menu.current.showModal()} className="min-h-11 rounded-lg bg-blue-900 px-3 text-sm font-semibold text-white hover:bg-blue-800 sm:px-4">Menu</button>
           </nav>
-
-          {/* MOBILE MENU BUTTON */}
-          <button
-            onClick={() => setMobileOpen(true)}
-            className="md:hidden text-gray-700 text-3xl"
-          >
-            ☰
-          </button>
-
         </div>
       </header>
 
-      {/* MOBILE DRAWER MENU */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 bg-black/40 z-50 backdrop-blur-sm animate-fadeIn"
-          onClick={() => setMobileOpen(false)}
-        >
-          <div
-            className="absolute top-0 right-0 w-72 h-full bg-white shadow-xl p-6 flex flex-col gap-4 animate-slideIn"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-               <div className="font-semibold text-lg text-gray-800">Menu</div>
-               <button
-                 onClick={() => setMobileOpen(false)}
-                 className="text-xl text-gray-700"
-               >
-                 ✕
-               </button>
-            </div>
-
-            <MobileNav to="/" label="Home" />
-            <MobileNav to="/exam-fee" label="Exams" />
-            <MobileNav to="/certificates" label="Certificates" />
-            <MobileNav to="/phd-fee" label="Ph.D Fees" />
-            <MobileNav to="/admissions" label="Admissions" />
-            <MobileNav to="/history" label="History" />
-            <MobileNav to="/about" label="About" />
-            <MobileNav to="/contact" label="Contact" />
-          </div>
+      <dialog ref={menu} id="portal-menu" aria-labelledby="portal-menu-title" className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-sm overflow-y-auto bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50">
+        <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+          <h2 id="portal-menu-title" className="text-lg font-bold">Portal menu</h2>
+          <form method="dialog"><button className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50">Close</button></form>
         </div>
-      )}
-
-      {/* SPACER */}
-      <div className="h-16" />
+        <nav aria-label="Portal pages" className="space-y-5 px-5 py-4">
+          <MenuLink path="/" label="Payments home" close={() => menu.current.close()} />
+          {[["Help and transactions", support], ["Payment policies", policies]].map(([title, links]) => (
+            <section key={title}>
+              <h3 className="border-b border-slate-200 pb-2 text-sm font-bold text-slate-600">{title}</h3>
+              {links.map(([path, label]) => <MenuLink key={path} path={path} label={label} close={() => menu.current.close()} />)}
+            </section>
+          ))}
+        </nav>
+      </dialog>
     </>
   );
 }
 
-/* DESKTOP NAV ITEM */
-function DesktopNav({ to, label }) {
+function MenuLink({ path, label, close }) {
   return (
-    <NavLink
-      to={to}
-      className={({ isActive }) =>
-        `
-        relative pb-1 transition colors duration-200 
-        ${isActive ? "text-blue-700 font-semibold" : "text-gray-700"}
-      `
-      }
-    >
-      {label}
-      <span
-        className="
-          absolute left-0 -bottom-0.5 w-0 h-[2px] bg-blue-700 transition-all duration-300
-          group-hover:w-full
-        "
-      ></span>
-    </NavLink>
-  );
-}
-
-/* MOBILE NAV ITEM */
-function MobileNav({ to, label }) {
-  return (
-    <NavLink
-      to={to}
-      className={({ isActive }) =>
-        `
-        block text-[16px] font-medium py-2 border-b
-        ${isActive ? "text-blue-700" : "text-gray-900"}
-      `
-      }
-    >
+    <NavLink to={path} end onClick={close} className={({ isActive }) => `block min-h-11 rounded-md px-3 py-3 text-sm font-medium ${isActive ? "bg-blue-50 text-blue-900" : "hover:bg-slate-50"}`}>
       {label}
     </NavLink>
   );
