@@ -1,0 +1,37 @@
+/* CardTile component styles */
+.root {
+  display: flex;
+  min-height: 3rem;
+  align-items: flex-start;
+  gap: 1rem;
+  border-radius: var(--jntugv-radius);
+  border: 1px solid var(--jntugv-border);
+  background: var(--jntugv-surface);
+  padding: 1rem;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.root:hover {
+  background: var(--jntugv-soft);
+  border-color: var(--jntugv-primary);
+}
+.icon {
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--jntugv-radius);
+  background: var(--jntugv-primary);
+  color: #fff;
+  font-size: 1.25rem;
+}
+.title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--jntugv-ink);
+}
+.desc {
+  font-size: 0.875rem;
+  color: var(--jntugv-muted);
+}

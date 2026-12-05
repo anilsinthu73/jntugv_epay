@@ -1,0 +1,23 @@
+// SBI hosted forms use the bank-assigned settlement code, not the deposit account number.
+function settlementKey(category, course = "") {
+  const pharmacy = course.toUpperCase().replace(/[.\s-]/g, "") === "BPHARMACY";
+  if (category === "ADMISSION") return pharmacy ? "BPHARM_ADMISSIONS" : "ADMISSIONS";
+  if (category === "UNIVERSITY_EXAMINATION") return pharmacy ? "BPHARM_EXAMS" : "EXAMS";
+  if (category === "PHD_FEE") return "RESEARCH";
+  if (category === "CERTIFICATE") return "EXAMS";
+  if (category === "PGCP_COURSE") return "PGCP";
+  return null;
+}
+
+function feeInstruction(data) {
+  const key = settlementKey(data.payment_category, data.course);
+  const code = key && process.env[`SBI_SETTLEMENT_${key}`]?.trim();
+  if (key && (!code || /[|^\r\n]/.test(code))) {
+    const error = new Error("Settlement for this fee has not been configured.");
+    error.code = "FEE_SETTLEMENT_UNAVAILABLE";
+    throw error;
+  }
+  return key ? `${data.amount}|INR|${code}` : null;
+}
+
+module.exports = { feeInstruction };

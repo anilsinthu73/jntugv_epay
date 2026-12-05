@@ -1,18 +1,18 @@
 import axios from "axios";
 
-// Helper to remove trailing slash from base URL
+
 const getBaseUrl = () => {
   const url = import.meta.env.VITE_API_URL || "";
   return url.endsWith("/") ? url.slice(0, -1) : url;
 };
 
-// Create configured axios instance
 export const apiClient = axios.create({
   baseURL: getBaseUrl(),
 });
 
 export async function initiatePayment(payload) {
   const res = await apiClient.post("/api/payment/initiate", payload);
+  try { sessionStorage.setItem("epay-order:" + res.data.merchantTxnId, "1"); } catch { /* Storage is optional. */ }
   return res.data;
 }
 

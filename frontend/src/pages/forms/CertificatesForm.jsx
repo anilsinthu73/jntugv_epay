@@ -23,15 +23,17 @@ export function CertificatesForm() {
   const formRef = useRef(null);
 
   const certFees = {
-    OD: 1500,
-    PC: 200,
-    CMM: 200,
+    OD_Post_Conv: 1500,
+    OD_Pre_Conv: 3500,
+    PC: 250,
+    CMM: 250,
     MIGRATION: 600,
     TRANSCRIPTS: 1000,
   };
 
   const certDescriptions = {
-    OD: "Original Degree Certificate issued to graduates after successful completion of course requirements.",
+    OD_Post_Conv: "Original Degree Certificate issued to graduates after successful completion of course requirements.",
+    OD_Pre_Conv: "Original Degree Certificate issued to graduates after successful completion of course requirements.",
     PC: "Provisional Certificate issued immediately after course completion until OD is available.",
     CMM: "Consolidated Marks Memo summarising all semester marks in one document.",
     MIGRATION: "Required for students seeking admission to another university or institution.",
@@ -63,36 +65,40 @@ export function CertificatesForm() {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return alert("Invalid email format");
     if (!amount || Number(amount) <= 0) return alert("Valid fee amount is required");
 
-    const res = await initiatePayment({
-      student_roll: ht,
-      student_name: name,
-      father_name: fatherName,
-      study_status: studyStatus,
-      college_code: collegeCode,
-      college_name: collegeName,
-      approval_letter_ref: approvalRef,
-      email: email,
-      mobile: mobile,
-      amount: Number(amount),
-      payment_type: "CERTIFICATE",
-      payment_category: "CERTIFICATE", // Explicit category
-      payment_subtype: cert,
-      remarks: `${cert} Certificate Fee`,
-    });
+    try {
+      const res = await initiatePayment({
+        student_roll: ht,
+        student_name: name,
+        father_name: fatherName,
+        study_status: studyStatus,
+        college_code: collegeCode,
+        college_name: collegeName,
+        approval_letter_ref: approvalRef,
+        email: email,
+        mobile: mobile,
+        amount: Number(amount),
+        payment_type: "CERTIFICATE",
+        payment_category: "CERTIFICATE", // Explicit category
+        payment_subtype: cert,
+        remarks: `${cert} Certificate Fee`,
+      });
 
-    setPaymentData(res);
+      setPaymentData(res);
+    } catch (err) {
+      alert(err.response?.data?.error || "Unable to initiate payment.");
+    }
   }
 
   return (
     <div className="max-w-2xl mx-auto p-4">
 
       {/* HEADER */}
-      <div className="bg-gradient-to-r from-blue-700 to-blue-600 text-white p-6 rounded-xl shadow-lg mb-6">
+      <div className="academic-form-heading">
         <h2 className="text-xl font-semibold flex items-center gap-2">
-          📄 Certificate Fee Payment Portal
+          Degree document fees
         </h2>
         <p className="text-sm mt-1 opacity-90">
-          Secure online payment system for OD / PC / CMM / Migration / Transcripts.
+          Pay for OD, PC, CMM, migration certificates and transcripts.
         </p>
       </div>
 
@@ -132,7 +138,8 @@ export function CertificatesForm() {
             value={cert}
             onChange={(e) => setCert(e.target.value)}
             options={[
-              { value: "OD", label: "Original Degree (OD)" },
+              { value: "OD_Post_Conv", label: "Original Degree (OD) - Post Conversion" },
+              { value: "OD_Pre_Conv", label: "Original Degree (OD) - Pre Conversion" },
               { value: "PC", label: "Provisional Certificate (PC)" },
               { value: "CMM", label: "Consolidated Marks Memo (CMM)" },
               { value: "MIGRATION", label: "Migration Certificate" },

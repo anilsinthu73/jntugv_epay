@@ -3,7 +3,7 @@ import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
 import { initiatePayment } from "../../api/paymentApi";
 
-export function AdmissionsForm() {
+export function AdmissionsForm({ pharmacy = false }) {
   const [form, setForm] = useState({
     name: "",
     mobile: "",
@@ -11,7 +11,7 @@ export function AdmissionsForm() {
     gender: "",
     dob: "",
     address: "",
-    course: "B.TECH",
+    course: pharmacy ? "B.PHARMACY" : "B.TECH",
     branch: "",
     category: "",
     aadhar: "",
@@ -60,13 +60,17 @@ export function AdmissionsForm() {
       remarks: `New Admission - ${form.course} / ${form.branch}`,
     };
 
-    const res = await initiatePayment(payload);
-    setPaymentData(res);
+    try {
+      const res = await initiatePayment(payload);
+      setPaymentData(res);
+    } catch (err) {
+      alert(err.response?.data?.error || "Unable to initiate payment.");
+    }
   }
 
   return (
     <div className="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-      <h2 className="text-xl font-semibold mb-4">Admission Payment</h2>
+      <h2 className="text-xl font-semibold mb-4">{pharmacy ? "B.Pharmacy admissions" : "Admissions"} payment</h2>
 
       <form onSubmit={submit} className="space-y-4">
 
@@ -148,6 +152,7 @@ export function AdmissionsForm() {
             <label className="text-sm font-medium">Course</label>
             <select
               value={form.course}
+              disabled={pharmacy}
               onChange={(e) => updateField("course", e.target.value)}
               className="mt-1 w-full p-2 border rounded"
               required
@@ -156,7 +161,7 @@ export function AdmissionsForm() {
               <option>M.TECH</option>
               <option>MBA</option>
               <option>MCA</option>
-              <option>B.PHARMACY</option>
+              {pharmacy && <option>B.PHARMACY</option>}
               <option>Pharm D</option>
               <option>OTHER</option>
 

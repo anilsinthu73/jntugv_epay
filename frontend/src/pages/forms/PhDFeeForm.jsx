@@ -92,7 +92,7 @@ export function PhDFeeForm() {
       const resp = await initiatePayment(payload);
       setPaymentData(resp);
     } catch (err) {
-      alert("Failed to initiate payment");
+      alert(err.response?.data?.error || "Failed to initiate payment");
       console.error(err);
     } finally {
       setProcessing(false);
@@ -103,7 +103,7 @@ export function PhDFeeForm() {
     <div className="max-w-2xl mx-auto p-4">
 
       {/* HEADER */}
-      <div className="bg-purple-700 text-white p-6 rounded-xl shadow-lg mb-6">
+      <div className="academic-form-heading">
         <h2 className="text-xl font-semibold flex items-center gap-2">
           🎓 Ph.D. Scholar Fee Payment
         </h2>

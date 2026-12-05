@@ -22,6 +22,7 @@ export function ChallanForm() {
   const [category, setCategory] = useState("GENERAL");
   const [referenceId, setReferenceId] = useState("");
   const [processing, setProcessing] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [paymentData, setPaymentData] = useState(null);
 
   const formRef = useRef(null);
@@ -74,6 +75,8 @@ export function ChallanForm() {
 
   async function submit(e) {
     e.preventDefault();
+    if (processing || paymentData) return;
+    setSubmitError("");
     if (!validate()) return;
 
     setProcessing(true);
@@ -85,6 +88,7 @@ export function ChallanForm() {
         email: email,
         mobile: mobile,
         amount: Number(amount),
+        payment_category: "OTHER_FEE",
         payment_type: "CHALLAN",
         payment_subtype: category,
         remarks: purpose,
@@ -95,9 +99,12 @@ export function ChallanForm() {
       // IMPORTANT: backend should save the created record with referenceId
       setPaymentData(res);
     } catch (err) {
-      console.error("Initiate error", err);
-      alert("Failed to initiate payment. See console for details.");
-    } finally {
+      const status = err.response?.status;
+      setSubmitError(status === 400
+        ? "Check your challan details, including your email and 10-digit mobile number."
+        : status === 503
+          ? "Payment initiation is paused. For local testing, start the backend in sandbox development mode."
+          : "The payment service could not confirm initiation. Check your transaction history before trying again.");
       setProcessing(false);
     }
   }
@@ -226,6 +233,7 @@ export function ChallanForm() {
 
           <div className="mt-5">
             <PaymentPolicyConsent />
+            {submitError && <p role="alert" className="my-3 text-sm font-semibold text-red-700">{submitError}</p>}
             <Button type="submit" disabled={processing} className="w-full">
               {processing ? "Initiating payment..." : "Proceed to Payment"}
             </Button>

@@ -598,3 +598,16 @@ Timestamp: 19/6/2026, 14:22:00 IST
 Merchant Order Number: JNTUGV1781859091941
 Error: N/A
 Verification Conclusion: SDK CALL FAILED OR TRANSACTION NOT FOUND IN BANK
+
+===============================================================================
+LIVE LOG - TRANSACTION REQUEST
+===============================================================================
+Timestamp: 27/11/2026, 10:56:17 IST
+Merchant Order Number: JNTUGV1795757177532
+Merchant ID: 1000356
+Aggregator ID: SBIEPAY
+Amount: 249
+Action URL: https://test.epay.sbiuat.bank.in/secure/AggregatorHostedListener
+Form Field merchIdVal: 1000356
+Success URL: https://pay.jntugv.edu.in/api/payment/return
+Failure URL: https://pay.jntugv.edu.in/api/payment/return

@@ -4,10 +4,10 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "nodemon server.js",
+    "dev": "nodemon server.js --local-sandbox",
     "migrate": "node ./scripts/sync-db.js",
-    "test": "jest tests/paymentController.test.js",
-    "test:unit": "jest tests/paymentController.test.js",
+    "test": "jest --runInBand",
+    "test:unit": "jest tests/paymentIntegrity.test.js --runInBand",
     "test:integration": "jest tests/integration.test.js --testTimeout=60000 --runInBand"
   },
   "dependencies": {

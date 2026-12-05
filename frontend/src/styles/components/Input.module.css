@@ -1,0 +1,19 @@
+/* Input component styles */
+.input {
+  min-height: 2.75rem; /* approx min-h-11 */
+  width: 100%;
+  border-radius: var(--jntugv-radius);
+  padding: 0.75rem;
+  border: 1px solid var(--jntugv-border);
+  background: var(--jntugv-surface);
+  color: var(--jntugv-ink);
+  font-size: 0.875rem;
+}
+.inputError {
+  border-color: #dc2626; /* red-500 */
+}
+.errorMsg {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  color: #dc2626;
+}

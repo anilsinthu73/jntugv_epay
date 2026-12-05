@@ -34,9 +34,9 @@ The application consists of a React frontend and a Node.js/Express backend.
 Create `.env` files in both `frontend` and `backend` directories.
 See `.env.example` (if available) for required variables like `DB_HOST`, `DB_USER`, `DB_PASS`, `SBI_MERCHANT_ID`, etc.
 
-Payment initiation is fail-closed. Set `PAYMENTS_ENABLED=true` only after SBI has activated the live merchant credentials and whitelisted the public callback and return URLs. `SBI_ENVIRONMENT=LIVE` selects the live SBI SDK and hosted payment endpoint.
+Production initiation is paused. Local sandbox initiation requires the development backend command, SBI_ENVIRONMENT=SANDBOX and a loopback connection. PAYMENTS_ENABLED alone cannot activate live payments.
 
-The deployed frontend currently uses `src/MaintenanceApp.jsx` as its entry component. To reopen the portal after approval, change the import and rendered component in `src/main.jsx` back to `App`.
+The router selects the service directory in development and the pause page in production. See [the architecture audit](ARCHITECTURE_AUDIT.md) before changing production payment availability.
 
 ### Running Development Servers
 

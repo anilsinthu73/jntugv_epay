@@ -1,0 +1,247 @@
+.academic-shell {
+    --ink: #152f46;
+    --gold: #b69253;
+    --line: #d6dfe3;
+    background: #f4f5f2;
+    color: var(--ink);
+}
+
+.academic-masthead,
+.academic-footer {
+    color: white;
+    background: var(--ink);
+}
+
+.academic-masthead {
+    border-bottom: 3px solid var(--gold);
+}
+
+.academic-brand,
+.academic-footer h2,
+.portal-content :is(h1, h2) {
+    font-family: Georgia, Cambria, serif;
+    letter-spacing: -.025em;
+}
+
+.academic-masthead img {
+    background: white;
+    border-radius: 50%;
+    padding: 3px;
+}
+
+.academic-masthead nav a {
+    color: #eef3f7;
+}
+
+.academic-masthead nav a:is(:hover, [aria-current="page"]) {
+    background: #28455d;
+}
+
+.academic-masthead nav button {
+    color: var(--ink);
+    background: #fff;
+    padding-inline: 1.1rem;
+}
+
+.academic-masthead :focus-visible,
+.academic-footer :focus-visible {
+    outline: 3px solid #ffda8e;
+}
+
+.academic-sheet {
+    border: 1px solid var(--line);
+    border-radius: .65rem;
+}
+
+@media print {
+
+    body:not(:has(.receipt-print-root)) .portal-content,
+    body:not(:has(.receipt-print-root)) .portal-content * {
+        visibility: visible !important;
+    }
+
+    .academic-masthead,
+    .academic-footer,
+    #portal-menu {
+        display: none !important;
+    }
+}
+
+.academic-intro {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 1.6rem;
+}
+
+.academic-intro h1,
+.portal-content>.academic-sheet h1 {
+    font-size: clamp(1.9rem, 4vw, 3.25rem);
+    line-height: 1.1;
+}
+
+.academic-intro p {
+    margin: .75rem 0;
+    color: #465e6e;
+}
+
+.academic-intro a {
+    display: inline-block;
+    padding-block: .45rem;
+    font-weight: 600;
+    color: #22567a;
+    text-decoration: underline;
+}
+
+.directory-search {
+    margin-block: 1.5rem;
+    max-width: 40rem;
+}
+
+.directory-search label {
+    display: block;
+    margin-bottom: .4rem;
+    color: var(--ink);
+}
+
+.directory-search input {
+    width: 100%;
+    background: #fafbf9;
+    border: 1px solid #899da8;
+    border-radius: .4rem;
+    padding: .7rem .9rem;
+}
+
+.directory-section {
+    margin-top: 1.75rem;
+}
+
+.directory-section h2 {
+    font-size: 1.55rem;
+    margin-bottom: .7rem;
+}
+
+.directory-section ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: .75rem;
+}
+
+.directory-section a {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: .3rem .75rem;
+    height: 100%;
+    border: 1px solid var(--line);
+    border-radius: .4rem;
+    padding: 1rem;
+}
+
+.directory-section a:hover {
+    background: #f3f7f9;
+    border-color: #6b8798;
+}
+
+.directory-section a span {
+    grid-column: 1;
+    font-size: .9rem;
+    color: #475e6b;
+}
+
+.directory-section a b {
+    grid-column: 2;
+    grid-row: 1;
+    color: #386078;
+}
+
+.academic-footer {
+    margin: 0;
+    border-top: 3px solid var(--gold);
+    text-align: left;
+    padding: 2.5rem 1rem;
+}
+
+.academic-footer-grid {
+    max-width: 76rem;
+    margin: auto;
+    display: grid;
+    grid-template-columns: 2fr repeat(3, 1fr);
+    gap: 2rem;
+}
+
+.academic-footer h2 {
+    font-size: 1.4rem;
+}
+
+.academic-footer h3 {
+    color: white;
+    font-weight: 650;
+}
+
+.academic-footer a,
+.academic-footer p {
+    display: block;
+    color: #dae4eb;
+    font-size: .875rem;
+    line-height: 1.6;
+}
+
+.academic-footer a {
+    padding-block: .35rem;
+}
+
+.academic-footer a:hover {
+    text-decoration: underline;
+}
+
+.academic-footer p {
+    max-width: 22rem;
+    margin-top: .7rem;
+}
+
+@media (max-width: 55rem) {
+    .academic-footer-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 35rem) {
+    .academic-footer-grid {
+        grid-template-columns: 1fr;
+        gap: 1.4rem;
+    }
+
+    .academic-sheet {
+        border-inline: 0;
+        border-radius: 0;
+    }
+}
+
+@media screen {
+    .academic-shell .portal-content form :is(input:not([type=checkbox], [type=radio], [type=hidden]), select, textarea) {
+        border-color: #99aab5;
+        color: #183349;
+        background-color: #fff;
+        min-height: 2.75rem;
+    }
+
+    .academic-shell .portal-content form :is(input, select, textarea):focus-visible {
+        outline: 2px solid #23648f;
+        outline-offset: 2px;
+    }
+
+    .academic-shell .portal-content form :is(input, select, textarea):disabled {
+        background-color: #edf1f2;
+    }
+
+    .academic-shell .portal-content form [aria-invalid=true] {
+        border-color: #a93030;
+    }
+
+    .academic-form-heading {
+        background: #193b55;
+        color: white;
+        border-left: 4px solid var(--gold);
+        padding: 1.35rem;
+        margin-bottom: 1.5rem;
+        border-radius: .4rem;
+    }
+}

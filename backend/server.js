@@ -2,12 +2,10 @@ require("dotenv").config({ path: __dirname + '/.env' });
 const express = require("express");
 const helmet = require("helmet");
 const bodyParser = require("body-parser");
-const morgan = require("morgan");
 const { sequelize } = require("./src/models");
 
 const paymentRoutes = require("./src/routes/payments");
 const systemRoutes = require("./src/routes/system");
-const mockBankRoutes = require("./src/routes/mockBank");
 
 const app = express();
 
@@ -52,14 +50,11 @@ app.use(helmet({
 }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
-if (process.env.NODE_ENV !== "production") app.use(morgan("dev"));
+if (process.env.NODE_ENV !== "production") app.use(require("morgan")(":method :status :response-time ms"));
 
 // API Routes
 app.use("/api/payment", paymentRoutes);
 app.use("/api/system", systemRoutes);
-if (process.env.NODE_ENV !== "production") {
-  app.use("/api/mock-bank", mockBankRoutes);
-}
 
 
 
@@ -112,8 +107,8 @@ const PORT = process.env.PORT || 4000;
     await sequelize.authenticate();
     console.log("MySQL connected");
 
-    if (process.env.NODE_ENV !== "production") {
-      await sequelize.sync({ alter: true });
+    if (process.env.NODE_ENV !== "production" && process.env.DB_SYNC === "true") {
+      await sequelize.sync();
       console.log("Database synced");
     }
 
