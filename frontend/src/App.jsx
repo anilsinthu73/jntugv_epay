@@ -6,7 +6,7 @@ import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { PortalLayout } from "./layouts/PortalLayout";
 
 // Pages
-import { PausedHome } from "./pages/PausedHome";
+import { Home } from "./pages/Home";
 import { PaymentReturn } from "./pages/PaymentReturn";
 import { Success } from "./pages/Success";
 import { Failure } from "./pages/Failure";
@@ -23,6 +23,13 @@ import { policiesVisible } from "./policies/policyConfig";
 import privacyDraft from "./policies/privacy.md?raw";
 import refundDraft from "./policies/refund.md?raw";
 import { TransactionHistory } from "./pages/TransactionHistory";
+import { ExamFeeForm } from "./pages/forms/ExamFeeForm";
+import { CertificatesForm } from "./pages/forms/CertificatesForm";
+import { HostelsForm } from "./pages/forms/HostelsForm";
+import { AdmissionsForm } from "./pages/forms/AdmissionsForm";
+import { AffiliationForm } from "./pages/forms/AffiliationForm";
+import { ChallanForm } from "./pages/forms/ChallanForm";
+import { PhDFeeForm } from "./pages/forms/PhDFeeForm";
 
 // System / Status pages
 import { ServerError } from "./pages/ServerError";
@@ -37,9 +44,16 @@ export default function App() {
   return (
     <PortalLayout fullWidth={fullWidth}>
       <Routes>
-        <Route path="/" element={<PausedHome />} />
+        <Route path="/" element={<Home />} />
+        <Route path="/exam-fee" element={<ExamFeeForm />} />
+        <Route path="/certificates" element={<CertificatesForm />} />
+        <Route path="/hostels" element={<HostelsForm />} />
+        <Route path="/admissions" element={<AdmissionsForm />} />
+        <Route path="/affiliation" element={<AffiliationForm />} />
+        <Route path="/challan" element={<ChallanForm />} />
+        <Route path="/phd-fee" element={<PhDFeeForm />} />
 
-        {["exam-fee", "certificates", "hostels", "admissions", "affiliation", "challan", "phd-fee", "test-multi-account", "test-sbi-epay"].map(path => (
+        {["test-multi-account", "test-sbi-epay"].map(path => (
           <Route key={path} path={path} element={<Navigate to="/" replace />} />
         ))}
         <Route path="/contact" element={<ContactUs />} />

@@ -32,6 +32,7 @@ export function HostelsForm() {
       email,
       mobile,
       amount: Number(amount),
+      payment_category: 'HOSTEL_FEE',
       payment_type: 'HOSTEL',
       payment_subtype: 'ROOM',
       remarks: `Room:${room}`

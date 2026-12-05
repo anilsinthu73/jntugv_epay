@@ -9,10 +9,6 @@ export function PortalLayout({ children, fullWidth = false }) {
         Skip to main content
       </a>
       <Header />
-      <aside aria-label="Payment service status" className="bg-amber-100 px-4 py-3 text-center text-sm text-amber-950">
-        <strong>Online payments are temporarily paused.</strong>{" "}
-        <code className="inline-block">JNTU-GV_PAY_PAUSE</code>
-      </aside>
       <main id="portal-content" tabIndex={-1} className={`portal-content min-w-0 flex-1 scroll-mt-24 ${fullWidth ? "bg-white" : "mx-auto w-full max-w-screen-xl px-3 py-5 sm:px-6 sm:py-8 lg:px-8"}`}>
         {fullWidth ? children : (
           <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-6 lg:p-8">

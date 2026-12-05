@@ -34,9 +34,9 @@ The application consists of a React frontend and a Node.js/Express backend.
 Create `.env` files in both `frontend` and `backend` directories.
 See `.env.example` (if available) for required variables like `DB_HOST`, `DB_USER`, `DB_PASS`, `SBI_MERCHANT_ID`, etc.
 
-Payment initiation is fail-closed. Set `PAYMENTS_ENABLED=true` only after SBI has activated the live merchant credentials and whitelisted the public callback and return URLs. `SBI_ENVIRONMENT=LIVE` selects the live SBI SDK and hosted payment endpoint.
+Payment initiation is fail-closed: both `PAYMENTS_ENABLED=true` and `SBI_ENVIRONMENT=LIVE` are required for the backend initiation routes. The production PM2 configuration enables these switches; SBI merchant credentials and public callback/return URLs must be configured in the backend environment after SBI approval. Keep the switches disabled until that setup has been verified.
 
-The deployed frontend currently uses `src/MaintenanceApp.jsx` as its entry component. To reopen the portal after approval, change the import and rendered component in `src/main.jsx` back to `App`.
+The portal exposes the examination, certificate, hostel, admission, affiliation, direct challan, and Ph.D. fee modules. Payment policies must also be approved for production and enabled through `VITE_EPAY_POLICIES_APPROVED=true`.
 
 ### Running Development Servers
 

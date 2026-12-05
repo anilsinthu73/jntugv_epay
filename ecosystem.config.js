@@ -4,7 +4,9 @@ module.exports = {
       name: "jntugv-epay-backend",
       script: "./backend/server.js",
       env: {
-        NODE_ENV: "production"
+        NODE_ENV: "production",
+        PAYMENTS_ENABLED: "TRUE",
+        SBI_ENVIRONMENT: "LIVE"
       }
     },
     {

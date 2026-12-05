@@ -59,6 +59,7 @@ export function Home() {
         <CardTile to="/exam-fee" title="Examination Fees" desc="Regular & supplementary fees" icon="🧾" accent="blue" />
         <CardTile to="/certificates" title="Certificates" desc="OD, PC, Migration, CMM" icon="📜" accent="emerald" />
         <CardTile to="/phd-fee" title="Ph.D Scholar Fees" desc="Registration, tuition & semester fees" icon="🎓" accent="purple" />
+        <CardTile to="/hostels" title="Hostel Fees" desc="Hostel and accommodation payments" icon="🏠" accent="cyan" />
         <CardTile to="/admissions" title="Admissions" desc="New admissions & special category fees" icon="🎟️" accent="amber" />
         <CardTile to="/affiliation" title="Affiliation Fees" desc="College affiliation & inspections" icon="🏛️" accent="rose" />
         <CardTile to="/challan" title="Direct Challans" desc="Other challans, fines & miscellaneous" icon="💳" accent="teal" />

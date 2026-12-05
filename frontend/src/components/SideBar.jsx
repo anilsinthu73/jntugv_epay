@@ -4,7 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 const items = [
   { to: "/exam-fee", label: "Examination" },
   { to: "/certificates", label: "Certificates" },
-  // { to: "/hostels", label: "Hostels" },
+  { to: "/hostels", label: "Hostels" },
   { to: "/admissions", label: "Admissions" },
   { to: "/affiliation", label: "Affiliation" },
   { to: "/challan", label: "Direct Challan" },

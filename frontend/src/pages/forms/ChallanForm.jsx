@@ -85,6 +85,7 @@ export function ChallanForm() {
         email: email,
         mobile: mobile,
         amount: Number(amount),
+        payment_category: "OTHER_FEE",
         payment_type: "CHALLAN",
         payment_subtype: category,
         remarks: purpose,
