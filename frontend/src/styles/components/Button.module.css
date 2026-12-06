@@ -1,0 +1,41 @@
+/* Premium button styling */
+.button {
+  min-height: 2.75rem;
+  /* approx min-h-11 */
+  width: 100%;
+  border-radius: var(--jntugv-radius);
+  padding: 0.625rem 1rem;
+  /* px-4 py-2.5 */
+  /* background: var(--jntugv-primary); */
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.875rem;
+  /* text-sm */
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  transition: background-color 0.2s ease;
+}
+
+.button:hover {
+  background: var(--jntugv-primary-dark);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  background: var(--jntugv-border);
+  opacity: 0.6;
+}
+
+
+.buttonPrimary {
+  background: var(--jntugv-primary);
+}
+
+.buttonPrimary:hover {
+  background: var(--jntugv-primary-dark);
+}
+
+.buttonPrimary:disabled {
+  cursor: not-allowed;
+  background: var(--jntugv-border);
+  opacity: 0.6;
+}

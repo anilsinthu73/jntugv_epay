@@ -1,13 +1,12 @@
 require("dotenv").config({ path: __dirname + '/.env' });
+require("./src/config/production").validateProductionConfig();
 const express = require("express");
 const helmet = require("helmet");
 const bodyParser = require("body-parser");
-const morgan = require("morgan");
 const { sequelize } = require("./src/models");
 
 const paymentRoutes = require("./src/routes/payments");
 const systemRoutes = require("./src/routes/system");
-const mockBankRoutes = require("./src/routes/mockBank");
 
 const app = express();
 
@@ -20,27 +19,18 @@ app.use(helmet({
       scriptSrc: ["'self'"], // Scripts are self-only (we removed inline)
       formAction: [
         "'self'",
-        "http://localhost:5173",
-        "https://localhost:5173",
-        "https://localhost:4000",
         "https://pay.jntugv.edu.in",
-        "https://sbiepay.sbi.co.in",
-        "https://test.epay.sbiuat.bank.in",
-        "https://test.sbiepay.sbi"
+        "https://epay.sbi.bank.in",
       ], // Allow POST to frontend and SBIePay domains
-      connectSrc: ["'self'", "http://localhost:4000", "https://localhost:4000", "http://localhost:5173", "https://localhost:5173"],
+      connectSrc: ["'self'"],
       imgSrc: [
         "'self'",
         "data:",
-        "https://www.test.sbiepay.com",
-        "https://sbiepay.sbi.co.in",
-        "https://test.epay.sbiuat.bank.in",
-        "https://test.sbiepay.sbi",
+        "https://epay.sbi.bank.in",
         "https://*.sbi",
         "https://*.sbi.co.in",
         "https://*.sbiepay.sbi",
-        "https://*.sbiepay.com",
-        "https://*.sbiuat.bank.in"
+        "https://*.sbiepay.com"
       ],
       fontSrc: [
         "'self'",
@@ -52,14 +42,11 @@ app.use(helmet({
 }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
-if (process.env.NODE_ENV !== "production") app.use(morgan("dev"));
+if (process.env.NODE_ENV !== "production") app.use(require("morgan")(":method :status :response-time ms"));
 
 // API Routes
 app.use("/api/payment", paymentRoutes);
 app.use("/api/system", systemRoutes);
-if (process.env.NODE_ENV !== "production") {
-  app.use("/api/mock-bank", mockBankRoutes);
-}
 
 
 
@@ -78,10 +65,6 @@ async function getSslCredentials() {
   const keyFile = path.resolve(certPath, "key.pem");
   const certFile = path.resolve(certPath, "cert.pem");
 
-  if (!fs.existsSync(certPath)) {
-    fs.mkdirSync(certPath, { recursive: true });
-  }
-
   if (fs.existsSync(keyFile) && fs.existsSync(certFile)) {
     return {
       key: fs.readFileSync(keyFile),
@@ -89,18 +72,7 @@ async function getSslCredentials() {
     };
   }
 
-  console.log("Generating self-signed SSL certificate for backend...");
-  const selfsigned = require("selfsigned");
-  const attrs = [{ name: "commonName", value: "localhost" }];
-  const pems = await selfsigned.generate(attrs, { days: 365 });
-
-  fs.writeFileSync(keyFile, pems.private);
-  fs.writeFileSync(certFile, pems.cert);
-
-  return {
-    key: pems.private,
-    cert: pems.cert
-  };
+  throw new Error("Install the backend TLS key and certificate in backend/certs before starting.");
 }
 /* eslint-enable security/detect-non-literal-fs-filename */
 
@@ -112,10 +84,6 @@ const PORT = process.env.PORT || 4000;
     await sequelize.authenticate();
     console.log("MySQL connected");
 
-    if (process.env.NODE_ENV !== "production") {
-      await sequelize.sync({ alter: true });
-      console.log("Database synced");
-    }
 
     const sslOptions = await getSslCredentials();
 

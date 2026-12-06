@@ -1,15 +1,20 @@
 
 import React from "react";
 import "./index.css";
-import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { Routes, Route, useLocation } from "react-router-dom";
 
 import { PortalLayout } from "./layouts/PortalLayout";
 
 // Pages
+import { VerifiedReceipt } from "./pages/VerifiedReceipt";
 import { Home } from "./pages/Home";
-import { PaymentReturn } from "./pages/PaymentReturn";
-import { Success } from "./pages/Success";
-import { Failure } from "./pages/Failure";
+import { ExamFeeForm } from "./pages/forms/ExamFeeForm";
+import { CertificatesForm } from "./pages/forms/CertificatesForm";
+import { PgcpForm } from "./pages/forms/PgcpForm";
+import { AdmissionsForm } from "./pages/forms/AdmissionsForm";
+import { AffiliationForm } from "./pages/forms/AffiliationForm";
+import { ChallanForm } from "./pages/forms/ChallanForm";
+import { PhDFeeForm } from "./pages/forms/PhDFeeForm";
 import { ErrorPage } from "./pages/ErrorPage";
 import { PageDisabled } from "./pages/PageDisabled";
 import { NotFound } from "./pages/NotFound";
@@ -23,20 +28,25 @@ import { policiesVisible } from "./policies/policyConfig";
 import privacyDraft from "./policies/privacy.md?raw";
 import refundDraft from "./policies/refund.md?raw";
 import { TransactionHistory } from "./pages/TransactionHistory";
-import { ExamFeeForm } from "./pages/forms/ExamFeeForm";
-import { CertificatesForm } from "./pages/forms/CertificatesForm";
 import { HostelsForm } from "./pages/forms/HostelsForm";
-import { AdmissionsForm } from "./pages/forms/AdmissionsForm";
-import { AffiliationForm } from "./pages/forms/AffiliationForm";
-import { ChallanForm } from "./pages/forms/ChallanForm";
-import { PhDFeeForm } from "./pages/forms/PhDFeeForm";
 
 // System / Status pages
 import { ServerError } from "./pages/ServerError";
 import { Maintenance500 } from "./pages/system/Maintenance500";
 import { ServerDown } from "./pages/system/ServerDown";
 
-// Hooks
+const feeRoutes = [
+  ["exam-fee", ExamFeeForm],
+  ["certificates", CertificatesForm],
+  ["pgcp", PgcpForm],
+  ["hostels", HostelsForm],
+  ["admissions", AdmissionsForm],
+  ["affiliation", AffiliationForm],
+  ["challan", ChallanForm],
+  ["phd-fee", PhDFeeForm],
+  ["bpharm-admissions", AdmissionsForm, true],
+  ["bpharm-examinations", ExamFeeForm, true],
+];
 
 export default function App() {
   const { pathname } = useLocation();
@@ -45,16 +55,9 @@ export default function App() {
     <PortalLayout fullWidth={fullWidth}>
       <Routes>
         <Route path="/" element={<Home />} />
-        <Route path="/exam-fee" element={<ExamFeeForm />} />
-        <Route path="/certificates" element={<CertificatesForm />} />
-        <Route path="/hostels" element={<HostelsForm />} />
-        <Route path="/admissions" element={<AdmissionsForm />} />
-        <Route path="/affiliation" element={<AffiliationForm />} />
-        <Route path="/challan" element={<ChallanForm />} />
-        <Route path="/phd-fee" element={<PhDFeeForm />} />
 
-        {["test-multi-account", "test-sbi-epay"].map(path => (
-          <Route key={path} path={path} element={<Navigate to="/" replace />} />
+        {feeRoutes.map(([path, Form, pharmacy = false]) => (
+          <Route key={path} path={path} element={<Form key={path} pharmacy={pharmacy} />} />
         ))}
         <Route path="/contact" element={<ContactUs />} />
         <Route path="/about" element={<AboutUs />} />
@@ -67,11 +70,11 @@ export default function App() {
         <Route path="/history" element={<TransactionHistory />} />
 
         {/* Payments */}
-        <Route path="/payment/return" element={<PaymentReturn />} />
-        <Route path="/payment/success" element={<Success />} />
-        <Route path="/success" element={<Success />} />
-        <Route path="/payment/failure" element={<Failure />} />
-        <Route path="/failure" element={<Failure />} />
+        <Route path="/payment/return" element={<VerifiedReceipt />} />
+        <Route path="/payment/success" element={<VerifiedReceipt />} />
+        <Route path="/success" element={<VerifiedReceipt />} />
+        <Route path="/payment/failure" element={<VerifiedReceipt />} />
+        <Route path="/failure" element={<VerifiedReceipt />} />
         <Route path="/payment/error" element={<ErrorPage />} />
 
         {/* System pages */}

@@ -3,15 +3,15 @@ const { z } = require("zod");
 const PaymentInitiateSchema = z.object({
     // Required Base Fields for Payment ID creation
     student_roll: z.string().min(1, "Student Roll Number is required"),
-    student_name: z.string().min(1, "Student Name is required"),
-    amount: z.preprocess(
-        (a) => parseFloat(a),
-        z.number().positive("Amount must be positive")
-    ),
+    student_name: z.string().trim().min(1).max(100).regex(/^[^|\r\n]+$/, "Invalid character in name"),
+    amount: z.union([z.string(), z.number()]).transform(String)
+      .pipe(z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/, "Enter a valid INR amount"))
+      .transform(Number).pipe(z.number().positive()),
     payment_category: z.enum([
         "UNIVERSITY_EXAMINATION",
         "PHD_FEE",
         "CERTIFICATE",
+        "PGCP_COURSE",
         "ADMISSION",
         "AFFILIATION",
         "HOSTEL_FEE", // Assuming this exists based on logic context

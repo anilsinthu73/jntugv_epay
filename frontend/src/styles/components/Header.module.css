@@ -1,0 +1,7 @@
+/* Header component styles */
+.header {
+  background: linear-gradient(90deg, var(--primary), #0051e6);
+  color: white;
+  padding: 14px 0;
+  box-shadow: 0 1px 6px rgba(2,6,23,0.08);
+}

@@ -7,7 +7,7 @@ import { isValidHTNo } from "../../utils/validations";
 import { parseHTNumber } from "../../utils/htParser";
 import { initiatePayment } from "../../api/paymentApi";
 
-export function ExamFeeForm() {
+export function ExamFeeForm({ pharmacy = false }) {
   const [ht, setHt] = useState("");
   const [name, setName] = useState("");
   const [fatherName, setFatherName] = useState("");
@@ -78,6 +78,8 @@ export function ExamFeeForm() {
     e.preventDefault();
 
     if (!isValidHTNo(ht)) return alert("Invalid Hallticket format");
+    if (pharmacy && parsedInfo?.course !== "B.Pharmacy") return alert("Enter a B.Pharmacy hall ticket for this examination fee.");
+    if (!pharmacy && parsedInfo?.course === "B.Pharmacy") return alert("Choose B.Pharmacy examinations on the payment services page.");
     // Parsed info is now for display/verification only, not blocking.
     if (!name.trim()) return alert("Name is required");
     if (mobile && mobile.length !== 10) return alert("Mobile number must be exactly 10 digits");
@@ -101,7 +103,7 @@ export function ExamFeeForm() {
       college_name: parsedInfo?.college || "UNKNOWN",
       branch_code: parsedInfo?.branchCode || "UNKNOWN",
       branch_name: parsedInfo?.branch || "UNKNOWN",
-      course: parsedInfo?.course || "UNKNOWN",
+      course: pharmacy ? "B.PHARMACY" : parsedInfo?.course || "UNKNOWN",
       roll_number: parsedInfo?.roll || "UNKNOWN",
 
       payment_type: "EXAM_FEE",
@@ -116,7 +118,7 @@ export function ExamFeeForm() {
       setPaymentData(res);
     } catch (err) {
       console.error(err);
-      alert("Failed to initiate payment");
+      alert(err.response?.data?.error || "Failed to initiate payment");
     } finally {
       setProcessing(false);
     }
@@ -126,9 +128,9 @@ export function ExamFeeForm() {
     <div className="max-w-2xl mx-auto p-5">
 
       {/* HEADER */}
-      <div className="bg-blue-600 text-white p-5 rounded-xl shadow-md mb-6">
+      <div className="academic-form-heading">
         <h2 className="text-xl font-semibold flex items-center gap-2">
-          📝 Examination Fee Payment
+          {pharmacy ? "B.Pharmacy examination fees" : "Examination fees"}
         </h2>
         <p className="text-sm mt-1 opacity-90">
           Pay semester examination fees, supplementary, revaluation & more.

@@ -12,6 +12,7 @@ export const PaymentInitiateSchema = z.object({
         "UNIVERSITY_EXAMINATION",
         "PHD_FEE",
         "CERTIFICATE",
+        "PGCP_COURSE",
         "ADMISSION",
         "AFFILIATION",
         "HOSTEL_FEE",

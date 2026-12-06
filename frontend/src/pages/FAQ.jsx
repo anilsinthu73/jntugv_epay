@@ -11,16 +11,16 @@ export function FAQ() {
       a: "You can pay using Net Banking, UPI, Debit Cards, Credit Cards, and SBI Collect supported instruments."
     },
     {
-      q: "Is the payment secure?",
-      a: "Yes. All transactions are encrypted and processed through the SBI Payment Gateway with full RBI compliance."
+      q: "Where should I enter my banking details?",
+      a: "Enter banking credentials only on the authorised payment provider’s page. University support does not need your PIN, password or OTP to check a transaction."
     },
     {
       q: "I paid the fee, but the receipt didn't generate. What should I do?",
-      a: "Wait for 10–15 minutes and check your email/SMS. If still not received, contact the University Finance Section with transaction details."
+      a: "Check your transaction history and bank statement before paying again. If the status is unclear, contact University support with the transaction reference."
     },
     {
       q: "Can I get a refund?",
-      a: "Refunds are allowed only in cases of technical failures or duplicate transactions. All refunds require approval from the University Finance Section."
+      a: "Eligibility depends on the fee and the University’s verification of the transaction. See the Refund & Cancellation Policy for the request procedure."
     },
     {
       q: "Why is my hallticket number showing as invalid?",

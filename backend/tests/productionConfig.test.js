@@ -1,0 +1,58 @@
+﻿const { validateProductionConfig } = require("../src/config/production");
+const valid = () => ({
+  DB_HOST: "db",
+  DB_USER: "epay",
+  DB_NAME: "epay",
+  SBI_MERCHANT_ID: "merchant",
+  SBI_MERCHANT_KEY: "secret",
+  SBI_ENCRYPTION_KEY_BASE64: "bank-key",
+  RECEIPT_SIGNING_KEY: "a".repeat(32),
+  SBI_ENVIRONMENT: "LIVE",
+  PAYMENTS_ENABLED: "true",
+  APP_BASE_URL: "https://pay.example.org",
+  API_URL: "https://pay.example.org/api",
+  SBI_PUSH_URL: "https://pay.example.org/api/payment/callback",
+  RETURN_URL: "https://pay.example.org/api/payment/return",
+});
+test("accepts complete production configuration and maintenance mode", () => {
+  expect(() => validateProductionConfig(valid())).not.toThrow();
+  expect(() =>
+    validateProductionConfig({ ...valid(), PAYMENTS_ENABLED: "false" }),
+  ).not.toThrow();
+});
+test.each([
+  { SBI_ENVIRONMENT: "SANDBOX" },
+  { RECEIPT_SIGNING_KEY: "" },
+  { SBI_PUSH_URL: "http://pay.example.org" },
+  { RETURN_URL: "https://test.epay.sbiuat.bank.in" },
+  { SBI_MERCHANT_KEY: "" },
+])("rejects invalid production configuration: %j", (patch) => {
+  expect(() => validateProductionConfig({ ...valid(), ...patch })).toThrow();
+});
+const { feeInstruction } = require("../src/utils/feeSettlement");
+test.each(["HOSTEL_FEE", "AFFILIATION", "OTHER_FEE"])(
+  "unconfigured settlement fails closed for %s",
+  (payment_category) => {
+    expect(() => feeInstruction({ payment_category, amount: "250" })).toThrow(
+      "Settlement",
+    );
+  },
+);
+
+test("examination account uses the approved SBI unique identifier and ignores client settlement overrides", () => {
+  const previous = process.env.SBI_SETTLEMENT_EXAMS;
+  process.env.SBI_SETTLEMENT_EXAMS = "<settlement-code>";
+  try {
+    expect(
+      feeInstruction({
+        payment_category: "UNIVERSITY_EXAMINATION",
+        course: "B.Tech",
+        amount: "250.00",
+        multiAccountInstructionDtls: "250.00|INR|untrusted",
+      }),
+    ).toBe("250.00|INR|<settlement-code>");
+  } finally {
+    if (previous === undefined) delete process.env.SBI_SETTLEMENT_EXAMS;
+    else process.env.SBI_SETTLEMENT_EXAMS = previous;
+  }
+});

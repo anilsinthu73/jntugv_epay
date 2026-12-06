@@ -19,7 +19,10 @@ The application consists of a React frontend and a Node.js/Express backend.
 ### Installation
 
 1. **Clone Repository (if not already done)**
-2. **Install Dependencies**
+2. **Provision the SBI SDK**
+   Obtain the bank-issued `epay_nodejs_sdk-1.0.0.tgz` from your approved SBI integration distribution and place it in `backend/lib/`. This private archive is required by the backend and is not downloaded from npm. The lockfile records its SHA-512 integrity; use the matching archive.
+
+3. **Install Dependencies**
    ```bash
    # Frontend
    cd frontend
@@ -34,8 +37,9 @@ The application consists of a React frontend and a Node.js/Express backend.
 Create `.env` files in both `frontend` and `backend` directories.
 See `.env.example` (if available) for required variables like `DB_HOST`, `DB_USER`, `DB_PASS`, `SBI_MERCHANT_ID`, etc.
 
-Payment initiation is fail-closed: both `PAYMENTS_ENABLED=true` and `SBI_ENVIRONMENT=LIVE` are required for the backend initiation routes. The production PM2 configuration enables these switches; SBI merchant credentials and public callback/return URLs must be configured in the backend environment after SBI approval. Keep the switches disabled until that setup has been verified.
+The application uses live SBI endpoints only. Configure the required backend environment, install TLS certificates, and set `PAYMENTS_ENABLED=true` to accept payments. `false` provides an operational maintenance switch. Startup validates required credentials and public HTTPS URLs.
 
+The service directory and fee forms are available in production. Mock-bank and integration-test screens are removed.
 The portal exposes the examination, certificate, hostel, admission, affiliation, direct challan, and Ph.D. fee modules. Payment policies must also be approved for production and enabled through `VITE_EPAY_POLICIES_APPROVED=true`.
 
 ### Running Development Servers
@@ -56,7 +60,7 @@ The portal exposes the examination, certificate, hostel, admission, affiliation,
 
 ## Payment policy review
 
-The policy pages are available at `/privacy-policy` and `/refund-policy`, with the existing terms at `/terms-and-conditions`. The frontend production configuration enables these pages, their home and footer links, and the required payment-form checkbox through `VITE_EPAY_POLICIES_APPROVED=true`. Confirm the effective dates and support details before deploying. This switch is independent of payment activation.
+The policy pages are available at `/privacy-policy` and `/refund-policy`, with the existing terms at `/terms-and-conditions`. The frontend production configuration leaves draft policies disabled. After approval, enable the pages and required payment-form checkbox through `VITE_EPAY_POLICIES_APPROVED=true`. Confirm the effective dates and support details before deploying. This switch is independent of payment activation.
 
 ## API Documentation
 Detailed API documentation for payment initiation endpoints can be found in [API_DOCS.md](./API_DOCS.md).
@@ -84,3 +88,9 @@ To enable the auto-deployment, ensure the following secret is configured in your
 
 ## Contact
 For issues, please contact the JNTU-GV DMC department.
+
+### Production configuration
+
+Serve the frontend and `/api` on the same HTTPS origin. Provision `backend/certs/key.pem` and `cert.pem`; the backend does not generate certificates. Set all required values from `backend/.env.example`, including a persistent random receipt key of at least 32 bytes and the bank-assigned settlement code for every offered fee category. PM2 reads payment availability from the backend environment. Set `PAYMENTS_ENABLED=true` to enable live initiation, then restart with updated environment. No bank testing mode is supported.
+
+Amounts currently come from validated payment forms. Finance-approved server-side tariffs and bank confirmation of the integration are still required before accepting funds.

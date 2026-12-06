@@ -1,0 +1,24 @@
+/* Footer component styles */
+.root {
+  background: var(--jntugv-soft);
+  color: var(--jntugv-ink);
+  padding: 24px 0;
+  font-size: 0.875rem;
+}
+.grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.grid > div {
+  /* column spacing handled by grid */
+}
+.grid a {
+  display: block;
+  color: var(--jntugv-primary);
+  text-decoration: none;
+  margin: 0.25rem 0;
+}
+.grid a:hover {
+  text-decoration: underline;
+}

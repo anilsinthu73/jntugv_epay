@@ -1,0 +1,13 @@
+:root {
+  --jntugv-font-body: Georgia, "Times New Roman", Times, serif;
+  --jntugv-font-heading: "Times New Roman", Georgia, Times, serif;
+  --jntugv-font-ui: Helvetica, Arial, sans-serif;
+  --jntugv-ink: #172033;
+  --jntugv-primary: #370a68;
+  --jntugv-primary-dark: #2a0754;
+  --jntugv-blue: #0b66c3;
+  --jntugv-border: #d9e3ef;
+  --jntugv-surface: #ffffff;
+  --jntugv-soft: #f5f7fb;
+  --jntugv-radius: 8px;
+}
