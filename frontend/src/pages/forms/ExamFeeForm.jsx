@@ -1,5 +1,9 @@
-import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
+import { PaySummary, payLabel } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
+import { PROGRAMMES, EXAM_TYPES, ROMAN, examProgrammeOptions, yearOptions, programmeFromParsed } from "../../config/catalog";
+
+// htParser reports unrecognised parts as "Unknown …"; those must not be stored.
+const known = v => (v && !/^unknown/i.test(v) ? v : undefined);
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
@@ -15,7 +19,10 @@ export function ExamFeeForm({ pharmacy = false }) {
   const [studyStatus, setStudyStatus] = useState("PURSUING");
   const [email, setEmail] = useState("");
   const [mobile, setMobile] = useState("");
+  const programmeOptions = examProgrammeOptions(pharmacy);
+  const [programme, setProgramme] = useState(programmeOptions[0].value);
   const [manualYear, setManualYear] = useState("I");
+  const info = PROGRAMMES[programme];
   const [manualSem, setManualSem] = useState("I");
   const [examType, setExamType] = useState("REGULAR");
   const [amount, setAmount] = useState("");
@@ -71,6 +78,8 @@ export function ExamFeeForm({ pharmacy = false }) {
     if (isValidHTNo(ht)) {
       const parsed = parseHTNumber(ht);
       setParsedInfo(parsed.valid ? parsed : null);
+      const detected = parsed.valid && programmeFromParsed(parsed.course);
+      if (detected && programmeOptions.some(o => o.value === detected)) setProgramme(detected);
     } else {
       setParsedInfo(null);
     }
@@ -87,12 +96,7 @@ export function ExamFeeForm({ pharmacy = false }) {
 
     setFormError("");
     if (!isValidHTNo(ht)) return setFormError("Enter a valid hallticket number to continue.");
-    if (pharmacy && parsedInfo?.course !== "B.Pharmacy") {
-      return setFormError("Enter a B.Pharmacy hallticket number for this examination fee.");
-    }
-    if (!pharmacy && parsedInfo?.course === "B.Pharmacy") {
-      return setFormError("This hallticket is for B.Pharmacy. Choose B.Pharmacy examinations from the payment services page.");
-    }
+    if (!ROMAN.slice(0, info.examYears).includes(manualYear)) return setFormError(`Select a year between I and ${ROMAN[info.examYears - 1]} for ${info.name}.`);
     // Parsed info is now for display/verification only, not blocking.
     if (!name.trim()) return setFormError("Enter the student's name.");
     if (mobile && mobile.length !== 10) return setFormError("Enter a 10-digit mobile number.");
@@ -110,19 +114,20 @@ export function ExamFeeForm({ pharmacy = false }) {
 
       // metadata from parsed HT No
       // metadata
-      year: manualYear, // User manually selected year
-      semester: manualSem, // User manually selected semester
-      college_code: parsedInfo?.collegeCode || "UNKNOWN",
-      college_name: parsedInfo?.college || "UNKNOWN",
-      branch_code: parsedInfo?.branchCode || "UNKNOWN",
-      branch_name: parsedInfo?.branch || "UNKNOWN",
-      course: pharmacy ? "B.PHARMACY" : parsedInfo?.course || "UNKNOWN",
-      roll_number: parsedInfo?.roll || "UNKNOWN",
+      // Programme, year and semester are checked by the server against the shared catalog.
+      course: programme,
+      year: manualYear,
+      semester: info.scheme === "semester" ? manualSem : undefined,
+      // Only values the hall ticket actually revealed; never placeholders.
+      college_code: known(parsedInfo?.collegeCode),
+      college_name: known(parsedInfo?.college),
+      branch_code: known(parsedInfo?.branchCode),
+      branch_name: known(parsedInfo?.branch),
 
       payment_type: "EXAM_FEE",
       payment_subtype: examType,
       payment_category: "UNIVERSITY_EXAMINATION",
-      remarks: `${examType} Examination Fee`,
+      remarks: `${info.name} ${manualYear} Year${info.scheme === "semester" ? ` ${manualSem} Sem` : ""} - ${EXAM_TYPES[examType].name}`,
     };
 
     try {
@@ -149,10 +154,11 @@ export function ExamFeeForm({ pharmacy = false }) {
       <header className="exam-heading">
         <p className="exam-eyebrow">JNTU-GV • Secure fee payment</p>
         <h1>
-          {pharmacy ? "B.Pharmacy examination fees" : "Examination fees"}
+          {pharmacy ? "Pharmacy examination fees" : "Engineering & management examination fees"}
         </h1>
         <p>
-          Enter your student details, review the fee and continue to SBI ePay.
+          {pharmacy ? "B.Pharm, M.Pharm, Pharm.D and Pharm.D (PB)" : "B.Tech, M.Tech, MCA and MBA"}: regular, supplementary,
+          revaluation, recounting and special supplementary examinations. Enter your details, review the fee and continue to SBI ePay.
         </p>
         <ol className="exam-steps" aria-label="Payment steps">
           <li className="exam-step-active"><span>1</span> Enter details</li>
@@ -184,9 +190,9 @@ export function ExamFeeForm({ pharmacy = false }) {
                 <div className="exam-student-preview" role="status">
                   <strong>Hallticket details (auto-detected)</strong>
                   <dl>
-                    <div><dt>College</dt><dd>{parsedInfo.college}</dd></div>
-                    <div><dt>Branch</dt><dd>{parsedInfo.branch}</dd></div>
-                    <div><dt>Course</dt><dd>{parsedInfo.course}</dd></div>
+                    {known(parsedInfo.college) && <div><dt>College</dt><dd>{parsedInfo.college}</dd></div>}
+                    {known(parsedInfo.branch) && <div><dt>Branch</dt><dd>{parsedInfo.branch}</dd></div>}
+                    {PROGRAMMES[programmeFromParsed(parsedInfo.course)] && <div><dt>Programme</dt><dd>{PROGRAMMES[programmeFromParsed(parsedInfo.course)].name}</dd></div>}
                     <div><dt>Admission year</dt><dd>20{parsedInfo.year}</dd></div>
                   </dl>
                 </div>
@@ -247,29 +253,32 @@ export function ExamFeeForm({ pharmacy = false }) {
 
             <fieldset className="exam-fieldset">
               <legend>Examination information</legend>
+              <Select
+                label="Programme"
+                value={programme}
+                onChange={(e) => { setProgramme(e.target.value); setManualYear("I"); }}
+                required
+                options={programmeOptions}
+              />
               <div className="exam-form-grid">
                 <Select
-                  label="Present year *"
+                  label="Year of the examination"
                   value={manualYear}
                   onChange={(e) => setManualYear(e.target.value)}
                   required
-                  options={[
-                    { value: "I", label: "I Year" },
-                    { value: "II", label: "II Year" },
-                    { value: "III", label: "III Year" },
-                    { value: "IV", label: "IV Year" },
-                  ]}
+                  options={yearOptions(info.examYears)}
                 />
-                <Select
-                  label="Present semester *"
-                  value={manualSem}
-                  onChange={(e) => setManualSem(e.target.value)}
-                  required
-                  options={[
-                    { value: "I", label: "I Semester" },
-                    { value: "II", label: "II Semester" },
-                  ]}
-                />
+                {info.scheme === "semester" ? (
+                  <Select
+                    label="Semester"
+                    value={manualSem}
+                    onChange={(e) => setManualSem(e.target.value)}
+                    required
+                    options={[{ value: "I", label: "I Semester" }, { value: "II", label: "II Semester" }]}
+                  />
+                ) : (
+                  <p className="exam-description" style={{ margin: "1.75rem 0 0" }}>{info.name} follows the annual scheme (no semesters).{info.internshipYear ? ` Year ${ROMAN[info.internshipYear - 1]} is the internship year.` : ""}</p>
+                )}
               </div>
 
               <Select
@@ -277,19 +286,12 @@ export function ExamFeeForm({ pharmacy = false }) {
                 value={examType}
                 onChange={(e) => setExamType(e.target.value)}
                 required
-                options={[
-                  { value: "REGULAR", label: "Regular examination" },
-                  { value: "SUPPLEMENTARY", label: "Supplementary" },
-                  { value: "REVALUATION", label: "Revaluation" },
-                  { value: "RC", label: "Recounting (RC)" },
-                  { value: "SHORT_MEMO", label: "Short memo" },
-                  { value: "SPECIAL_SUPPLY", label: "Special supplementary" },
-                ]}
+                options={Object.entries(EXAM_TYPES).map(([value, t]) => ({ value, label: t.name }))}
               />
               <p className="exam-description"><strong>About this fee:</strong> {examDescriptions[examType]}</p>
             </fieldset>
 
-            <PaySummary amount={amount} rows={[["Examination", pretty(examType)], ["Hall ticket", ht], ["Student", name]]} />
+            <PaySummary amount={amount} rows={[["Examination", EXAM_TYPES[examType].name], ["Programme", `${info.name} · ${manualYear} Year${info.scheme === "semester" ? ` · Sem ${manualSem}` : ""}`], ["Hall ticket", ht], ["Student", name]]} />
             <PaymentPolicyConsent />
             <Button
               type="submit"

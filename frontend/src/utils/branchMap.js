@@ -1,33 +1,15 @@
+// Hall-ticket branch codes used only for the "auto-detected" preview; unknown codes show nothing and are never saved.
+// Standard JNTU codes (01 Civil, 02 EEE, 03 Mechanical, 04 ECE, 05 CSE, 12 IT). Confirm additions with the Examination branch.
 export const BRANCH_MAP = {
   "01": "Civil Engineering",
-  "02": "Mechanical Engineering",
-  "03": "Electrical Engineering",
+  "02": "Electrical and Electronics Engineering",
+  "03": "Mechanical Engineering",
   "04": "Electronics and Communication Engineering",
   "05": "Computer Science and Engineering",
-  "06": "Chemical Engineering",
-  "07": "Biotechnology",
-  "08": "Mining Engineering",
-  "09": "Metallurgical Engineering",
-  "10": "Aerospace Engineering",
-  "11": "Environmental Engineering",
   "12": "Information Technology",
-  "13": "Industrial Engineering",
-  "14": "Petroleum Engineering",
-  "15": "Agricultural Engineering",
-  "M01": "M.Tech in Structural Engineering",
-  "M02": "M.Tech in Thermal Engineering",
-  "M03": "M.Tech in Power Systems",
-  "M04": "M.Tech in VLSI Design",
   "MET": "Metallurgical Engineering",
   "MG": "Management (MBA)",
   "0MG": "Management (MBA)",
-  "00": "B.Pharmacy",
-  "1R": "B.Pharmacy",
-  "1T": "Pharm.D",
-  "1S": "M.Pharmacy",
-  "1E": "MBA",
-  "1F": "MCA"
-
 };
 
 export const SPECIALIZATION_MAP = {

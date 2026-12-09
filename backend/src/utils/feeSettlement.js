@@ -1,6 +1,7 @@
 // SBI hosted forms use the bank-assigned settlement code, not the deposit account number.
 function settlementKey(category, course = "") {
-  const pharmacy = course.toUpperCase().replace(/[.\s-]/g, "") === "BPHARMACY";
+  // Only B.Pharm uses the pharmacy settlement accounts (catalog code BPHARM; older orders stored "B.Pharmacy").
+  const pharmacy = ["BPHARM", "BPHARMACY"].includes(String(course).toUpperCase().replace(/[.\s-]/g, ""));
   if (category === "ADMISSION") return pharmacy ? "BPHARM_ADMISSIONS" : "ADMISSIONS";
   if (category === "UNIVERSITY_EXAMINATION") return pharmacy ? "BPHARM_EXAMS" : "EXAMS";
   if (category === "PHD_FEE") return "RESEARCH";

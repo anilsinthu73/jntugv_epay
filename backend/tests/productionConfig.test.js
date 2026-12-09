@@ -63,3 +63,16 @@ test("examination account uses the approved SBI unique identifier and ignores cl
     else process.env.SBI_SETTLEMENT_EXAMS = previous;
   }
 });
+
+test.each([["BPHARM", "BPHARM_EXAMS"], ["B.Pharmacy", "BPHARM_EXAMS"], ["MPHARM", "EXAMS"], ["BTECH", "EXAMS"]])(
+  "%s examinations settle to the %s account", (course, key) => {
+    const saved = { ...process.env };
+    process.env.SBI_SETTLEMENT_EXAMS = "111";
+    process.env.SBI_SETTLEMENT_BPHARM_EXAMS = "222";
+    try {
+      const expected = key === "BPHARM_EXAMS" ? "222" : "111";
+      expect(feeInstruction({ payment_category: "UNIVERSITY_EXAMINATION", course, amount: "7" })).toBe(`7|INR|${expected}`);
+    } finally {
+      process.env = saved;
+    }
+  });

@@ -1,6 +1,7 @@
 import { PageHero } from "../../components/PageHero";
 import { Icon } from "../../components/Icon";
-import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
+import { PaySummary, payLabel } from "../../components/PaySummary";
+import { PROGRAMMES, DEGREE_DOCUMENTS, documentAppliesTo, allProgrammeOptions } from "../../config/catalog";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
@@ -19,7 +20,11 @@ export function CertificatesForm() {
   const [approvalRef, setApprovalRef] = useState("");
   const [email, setEmail] = useState("");
   const [mobile, setMobile] = useState("");
-  const [cert, setCert] = useState("OD");
+  const [programme, setProgramme] = useState("BTECH");
+  const [cert, setCert] = useState("OD_Post_Conv");
+  const documentOptions = Object.entries(DEGREE_DOCUMENTS)
+    .filter(([code]) => documentAppliesTo(code, programme))
+    .map(([value, d]) => ({ value, label: d.name }));
   const [amount, setAmount] = useState("");
 
   const [paymentData, setPaymentData] = useState(null);
@@ -87,7 +92,8 @@ export function CertificatesForm() {
         payment_type: "CERTIFICATE",
         payment_category: "CERTIFICATE", // Explicit category
         payment_subtype: cert,
-        remarks: `${cert} Certificate Fee`,
+        course: programme,
+        remarks: `${DEGREE_DOCUMENTS[cert].name} - ${PROGRAMMES[programme].name}`,
       });
 
       setPaymentData(res);
@@ -126,20 +132,23 @@ export function CertificatesForm() {
 
         <form onSubmit={submit}>
 
-          {/* Certificate Type */}
           <Select
-            label="Certificate Type"
+            label="Programme studied"
+            required
+            value={programme}
+            onChange={(e) => {
+              const next = e.target.value;
+              setProgramme(next);
+              if (!documentAppliesTo(cert, next)) setCert("OD_Post_Conv");
+            }}
+            options={allProgrammeOptions()}
+          />
+          <Select
+            label="Document required"
             required
             value={cert}
             onChange={(e) => setCert(e.target.value)}
-            options={[
-              { value: "OD_Post_Conv", label: "Original Degree (OD) - Post Conversion" },
-              { value: "OD_Pre_Conv", label: "Original Degree (OD) - Pre Conversion" },
-              { value: "PC", label: "Provisional Certificate (PC)" },
-              { value: "CMM", label: "Consolidated Marks Memo (CMM)" },
-              { value: "MIGRATION", label: "Migration Certificate" },
-              { value: "TRANSCRIPTS", label: "Transcripts" },
-            ]}
+            options={documentOptions}
           />
 
           {/* Description Box */}
@@ -240,7 +249,7 @@ export function CertificatesForm() {
             required
           />
 
-          <PaySummary amount={amount} rows={[["Document", pretty(cert)], ["Hall ticket", ht], ["Name", name]]} />
+          <PaySummary amount={amount} rows={[["Document", DEGREE_DOCUMENTS[cert].name], ["Programme", PROGRAMMES[programme].name], ["Hall ticket", ht], ["Name", name]]} />
           <PaymentPolicyConsent />
           <Button type="submit" disabled={busy}>{busy ? "Starting secure payment…" : payLabel(amount)}</Button>
         </form>

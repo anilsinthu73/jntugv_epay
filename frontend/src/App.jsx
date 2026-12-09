@@ -1,6 +1,6 @@
 
 import React from "react";
-import { Routes, Route, useLocation } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 
 import { PortalLayout } from "./layouts/PortalLayout";
 
@@ -9,7 +9,7 @@ import { VerifiedReceipt } from "./pages/VerifiedReceipt";
 import { Home } from "./pages/Home";
 import { ExamFeeForm } from "./pages/forms/ExamFeeForm";
 import { CertificatesForm } from "./pages/forms/CertificatesForm";
-import { PgcpForm } from "./pages/forms/PgcpForm";
+import { CertificateCoursesIndex, CertificateCourseForm } from "./pages/forms/CertificateCourses";
 import { AdmissionsForm } from "./pages/forms/AdmissionsForm";
 import { AffiliationForm } from "./pages/forms/AffiliationForm";
 import { ChallanForm } from "./pages/forms/ChallanForm";
@@ -37,7 +37,6 @@ import { ServerDown } from "./pages/system/ServerDown";
 const feeRoutes = [
   ["exam-fee", ExamFeeForm],
   ["certificates", CertificatesForm],
-  ["pgcp", PgcpForm],
   ["hostels", HostelsForm],
   ["admissions", AdmissionsForm],
   ["affiliation", AffiliationForm],
@@ -59,6 +58,9 @@ export default function App() {
         {feeRoutes.map(([path, Form, pharmacy = false]) => (
           <Route key={path} path={path} element={<Form key={path} pharmacy={pharmacy} />} />
         ))}
+        <Route path="/certificate-courses" element={<CertificateCoursesIndex />} />
+        <Route path="/certificate-courses/:slug" element={<CertificateCourseForm />} />
+        <Route path="/pgcp" element={<Navigate to="/certificate-courses" replace />} />
         <Route path="/contact" element={<ContactUs />} />
         <Route path="/about" element={<AboutUs />} />
         <Route path="/faq" element={<FAQ />} />

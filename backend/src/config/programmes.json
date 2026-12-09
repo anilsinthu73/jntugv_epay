@@ -1,0 +1,40 @@
+{
+  "_comment": "Single source of truth for programmes, examinations, degree documents and certificate courses. The backend validator enforces it and the frontend imports it at build time. Change it here only, then run the backend tests and rebuild the frontend.",
+
+  "programmes": {
+    "BTECH":     { "name": "B.Tech",              "full": "Bachelor of Technology",                "group": "engineering", "level": "UG",  "years": 4, "scheme": "semester", "examYears": 4, "lateralEntryYear": 2 },
+    "MTECH":     { "name": "M.Tech",              "full": "Master of Technology",                  "group": "engineering", "level": "PG",  "years": 2, "scheme": "semester", "examYears": 2 },
+    "MCA":       { "name": "MCA",                 "full": "Master of Computer Applications",       "group": "engineering", "level": "PG",  "years": 2, "scheme": "semester", "examYears": 2 },
+    "MBA":       { "name": "MBA",                 "full": "Master of Business Administration",     "group": "engineering", "level": "PG",  "years": 2, "scheme": "semester", "examYears": 2 },
+    "BPHARM":    { "name": "B.Pharm",             "full": "Bachelor of Pharmacy",                  "group": "pharmacy",    "level": "UG",  "years": 4, "scheme": "semester", "examYears": 4, "lateralEntryYear": 2 },
+    "MPHARM":    { "name": "M.Pharm",             "full": "Master of Pharmacy",                    "group": "pharmacy",    "level": "PG",  "years": 2, "scheme": "semester", "examYears": 2 },
+    "PHARMD":    { "name": "Pharm.D",             "full": "Doctor of Pharmacy",                    "group": "pharmacy",    "level": "PG",  "years": 6, "scheme": "annual",   "examYears": 5, "internshipYear": 6 },
+    "PHARMD_PB": { "name": "Pharm.D (PB)",        "full": "Doctor of Pharmacy (Post Baccalaureate)","group": "pharmacy",   "level": "PG",  "years": 3, "scheme": "annual",   "examYears": 2, "internshipYear": 3 },
+    "PHD":       { "name": "Ph.D.",               "full": "Doctor of Philosophy",                  "group": "research",    "level": "DOC", "years": 6, "scheme": "semester", "examYears": 0 }
+  },
+
+  "examTypes": {
+    "REGULAR":        { "name": "Regular examination" },
+    "SUPPLEMENTARY":  { "name": "Supplementary examination" },
+    "REVALUATION":    { "name": "Revaluation" },
+    "RC":             { "name": "Recounting (RC)" },
+    "SHORT_MEMO":     { "name": "Short memo / marks extract" },
+    "SPECIAL_SUPPLY": { "name": "Special supplementary examination" }
+  },
+
+  "degreeDocuments": {
+    "OD_Post_Conv": { "name": "Original Degree (after convocation)",  "programmes": "ALL" },
+    "OD_Pre_Conv":  { "name": "Original Degree (before convocation)", "programmes": "ALL" },
+    "PC":           { "name": "Provisional Certificate",              "programmes": "ALL" },
+    "CMM":          { "name": "Consolidated Marks Memo",              "programmes": ["BTECH", "MTECH", "MCA", "MBA", "BPHARM", "MPHARM", "PHARMD", "PHARMD_PB"] },
+    "MIGRATION":    { "name": "Migration Certificate",                "programmes": "ALL" },
+    "TRANSCRIPTS":  { "name": "Transcripts",                          "programmes": "ALL" }
+  },
+
+  "certificateCourses": {
+    "PGCP-AITL":  { "slug": "pgcp-aitl",                 "name": "PGCP-AITL" },
+    "AITT":       { "slug": "ai-tools-and-technologies", "name": "AI Tools and Technologies" },
+    "EMERGING":   { "slug": "emerging-technologies",     "name": "Emerging Technologies" },
+    "CP-CDFCI":   { "slug": "cp-cdfci",                  "name": "CP-CDFCI" }
+  }
+}

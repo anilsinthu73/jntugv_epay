@@ -2,21 +2,23 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Icon } from "../components/Icon";
 import { SITE } from "../config/site";
+import { CERTIFICATE_COURSES } from "../config/catalog";
 
 // [path, title, description, icon, tag?]
 const groups = [
   ["Examinations & academic records", "Exam branch", [
-    ["/exam-fee", "Examination fees", "Regular, supplementary, revaluation, recounting, short memo and special supplementary", "exam"],
-    ["/certificates", "Degree certificates & documents", "OD, PC, CMM, migration certificate and transcripts", "certificate"],
+    ["/exam-fee", "Engineering & management examinations", "B.Tech, M.Tech, MCA, MBA: regular, supplementary, revaluation, recounting, short memo", "exam"],
+    ["/certificates", "Degree certificates & documents", "OD, PC, CMM, migration and transcripts for every programme", "certificate"],
   ]],
   ["Admissions & programmes", "Academic sections", [
-    ["/admissions", "University admissions", "Admission and registration fees", "cap"],
+    ["/admissions", "Engineering & management admissions", "B.Tech (incl. lateral entry), M.Tech, MCA and MBA", "cap"],
     ["/phd-fee", "Ph.D. & research", "Registration, tuition and semester fees for research scholars", "research"],
-    ["/pgcp", "Certification courses (PGCP)", "Course fees as specified in the certification course notice", "course"],
   ]],
-  ["B.Pharmacy", "Pharmacy", [
-    ["/bpharm-admissions", "B.Pharmacy admissions", "Admission fees for incoming pharmacy students", "pharmacy"],
-    ["/bpharm-examinations", "B.Pharmacy examinations", "Regular and supplementary pharmacy examination fees", "pharmacy"],
+  ["Certificate programmes", "Certificate courses",
+    CERTIFICATE_COURSES.map(c => [`/certificate-courses/${c.slug}`, c.name, "Certificate programme fee, batch-wise", "course"])],
+  ["Pharmacy", "Pharmacy", [
+    ["/bpharm-admissions", "Pharmacy admissions", "B.Pharm (incl. lateral entry), M.Pharm, Pharm.D and Pharm.D (PB)", "pharmacy"],
+    ["/bpharm-examinations", "Pharmacy examinations", "B.Pharm, M.Pharm, Pharm.D and Pharm.D (PB) examination fees", "pharmacy"],
   ]],
   ["Colleges & campus services", "Administration", [
     ["/affiliation", "College affiliation", "Affiliation and inspection fees for affiliated colleges", "building"],
@@ -77,9 +79,9 @@ export function Home() {
       </div>
 
       {matches.map(([group, unit, items]) => (
-        <section key={group} className="service-group" aria-labelledby={`g-${unit}`}>
+        <section key={group} className="service-group" aria-labelledby={`g-${unit.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>
           <div className="service-group-head">
-            <h2 id={`g-${unit}`}>{group}</h2>
+            <h2 id={`g-${unit.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>{group}</h2>
             <span>{unit}</span>
           </div>
           <ul className="service-grid">
