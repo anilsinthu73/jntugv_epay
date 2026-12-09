@@ -1,5 +1,6 @@
 const paymentService = require("../services/paymentService");
 const { issueReceipt, canReadReceipt } = require("../utils/receiptAccess");
+const logger = require("../utils/logger");
 
 const { PaymentInitiateSchema } = require("../validators/paymentValidator");
 
@@ -8,12 +9,13 @@ exports.initiatePayment = async (req, res) => {
     const validatedData = PaymentInitiateSchema.parse(req.body);
     const data = await paymentService.initiate(validatedData);
     issueReceipt(res, data.merchantTxnId);
+    logger.info("payment.gateway_redirect.prepared");
     res.json(data);
   } catch (err) {
     if (err.name === 'ZodError') {
       return res.status(400).json({ error: "Validation Error", details: err.issues });
     }
-    console.error("Payment initiation failed", err.name);
+    logger.error("payment.initiation.failed", { errorName: err.name, errorCode: err.code });
     if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return res.status(503).json({ error: err.message });
     res.status(500).json({ error: "Failed to initiate payment" });
   }
@@ -21,10 +23,15 @@ exports.initiatePayment = async (req, res) => {
 
 exports.callbackHandler = async (req, res) => {
   try {
-    await paymentService.callback(req.body);
+    const payment = await paymentService.callback(req.body);
+    if (payment) {
+      logger.info("payment.callback.verified", { status: payment.status });
+    } else {
+      logger.warn("payment.callback.unmatched");
+    }
     res.json({ status: "OK" });
   } catch (err) {
-    console.error("Bank verification failed", err.name);
+    logger.error("payment.callback.failed", { errorName: err.name, errorCode: err.code });
     res.status(500).json({ error: "Callback failed" });
   }
 };
@@ -37,6 +44,7 @@ exports.getPaymentStatus = async (req, res) => {
     if (!status) return res.sendStatus(404);
     res.json(status);
   } catch (err) {
+    logger.error("payment.status.read.failed", { errorName: err.name, errorCode: err.code });
     res.status(500).json({ error: "Unable to fetch status" });
   }
 };
@@ -47,8 +55,18 @@ exports.clientReturnHandler = async (req, res) => {
   try {
     const result = await paymentService.callback({ ...req.query, ...req.body });
     if (!result) return res.redirect(303, base + "/payment/error");
-    return res.redirect(303, base + "/payment/return?merchantTxnId=" + encodeURIComponent(result.merchantTxnId));
-  } catch {
+    const page = result.status === "SUCCESS"
+      ? "success"
+      : result.status === "FAILED"
+        ? "failure"
+        : "return";
+    logger.info("payment.return.verified", { status: result.status, page });
+    return res.redirect(303, `${base}/payment/${page}?merchantTxnId=${encodeURIComponent(result.merchantTxnId)}`);
+  } catch (err) {
+    logger.warn("payment.return.verification.failed", {
+      errorName: err.name,
+      errorCode: err.code,
+    });
     return res.redirect(303, base + "/payment/error");
   }
 };

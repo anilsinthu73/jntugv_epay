@@ -1,7 +1,7 @@
-const paymentsEnabled = () => process.env.PAYMENTS_ENABLED === "true";
+const { livePaymentsEnabled } = require("../config/production");
 
 exports.getAnnouncement = (req, res) => {
-  res.json({ title: "University fee payments", message: paymentsEnabled()
+  res.json({ title: "University fee payments", message: livePaymentsEnabled()
     ? "Select the service listed on your University fee notice. Keep your payment reference for future enquiries."
     : "Payments are temporarily unavailable. Please try again later." });
 };
@@ -11,13 +11,15 @@ exports.healthCheck = (req, res) => {
 };
 
 exports.getConfig = (req, res) => {
-  res.json({ maintenanceMode: !paymentsEnabled(), paymentsEnabled: paymentsEnabled() });
+  const enabled = livePaymentsEnabled();
+  res.json({ maintenanceMode: !enabled, paymentsEnabled: enabled });
 };
 
 exports.getMaintenanceStatus = (req, res) => {
+  const enabled = livePaymentsEnabled();
   res.json({
-    active: !paymentsEnabled(),
-    message: paymentsEnabled() ? "No scheduled maintenance" : "Payments are temporarily unavailable"
+    active: !enabled,
+    message: enabled ? "No scheduled maintenance" : "Payments are temporarily unavailable"
   });
 };
 
@@ -28,7 +30,7 @@ exports.getLiveNotification = (req, res) => {
 exports.fullHealthStatus = async (req, res) => {
   try {
     await require("../models").sequelize.authenticate();
-    res.json({ backend: "OK", mysql: "OK", payments: paymentsEnabled() ? "ENABLED" : "DISABLED" });
+    res.json({ backend: "OK", mysql: "OK", payments: livePaymentsEnabled() ? "ENABLED" : "DISABLED" });
   } catch {
     res.status(503).json({ backend: "OK", mysql: "UNAVAILABLE", payments: "UNAVAILABLE" });
   }

@@ -1,7 +1,10 @@
 const crypto = require('crypto');
 
-class AES256 {
-    // Encrypts plaintext using AES 128bit key and CBC mode
+// SBI ePay hosted-form cipher, identical to the bank-supplied NodeJS sample (SBIChecksum).
+// AES-128-CBC: the first 16 characters of the key string are used as both key and IV
+// (the key is NOT base64-decoded); output/input is base64.
+// Used for EncryptTrans, MultiAccountInstructionDtls and the encrypted browser return (encData).
+class SBIChecksum {
     encrypt(input, key) {
         const iv = key.slice(0, 16);
         const cipher = crypto.createCipheriv("aes-128-cbc", key.slice(0, 16), iv);
@@ -10,7 +13,6 @@ class AES256 {
         return encrypted;
     }
 
-    // Decrypts cipherText using AES 128bit key and CBC mode
     decrypt(cipherText, key) {
         const iv = key.slice(0, 16);
         const decipher = crypto.createDecipheriv("aes-128-cbc", key.slice(0, 16), iv);
@@ -20,4 +22,4 @@ class AES256 {
     }
 }
 
-module.exports = AES256;
+module.exports = SBIChecksum;

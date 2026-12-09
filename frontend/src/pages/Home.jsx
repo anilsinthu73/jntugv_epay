@@ -26,17 +26,35 @@ export function Home() {
   const matches = groups.map(([group, items]) => [group, items.filter(([, title, desc]) =>
     terms.every(term => `${group} ${title} ${desc}`.toLowerCase().includes(term))
   )]).filter(([, items]) => items.length);
+  const resultCount = matches.reduce((count, [, items]) => count + items.length, 0);
 
   return (
     <div className="service-directory">
       <header className="academic-intro">
+        <p className="directory-eyebrow">Jawaharlal Nehru Technological University Gurajada</p>
         <h1>University fee payments</h1>
-        <p>Select the service named on your University fee notice.</p>
-        <Link to="/history">View transaction history <span aria-hidden="true">→</span></Link>
+        <p>Select the payment service listed on your University fee notice. Review all details before continuing to the secure bank page.</p>
+        <div className="directory-actions">
+          <Link to="/history">View transaction history <span aria-hidden="true">→</span></Link>
+          <Link to="/contact">Need help? Contact support <span aria-hidden="true">→</span></Link>
+        </div>
       </header>
       <div className="directory-search">
         <label htmlFor="fee-search">Find a payment service</label>
-        <input id="fee-search" type="search" placeholder="Search by fee, course or document" value={query} onChange={event => setQuery(event.target.value)} />
+        <div className="directory-search-control">
+          <input
+            id="fee-search"
+            type="search"
+            placeholder="Search by fee, course or document"
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            aria-describedby="fee-search-results"
+          />
+          {query && <button type="button" onClick={() => setQuery("")}>Clear search</button>}
+        </div>
+        <p id="fee-search-results" className="directory-results" role="status" aria-live="polite">
+          {resultCount} {resultCount === 1 ? "service" : "services"} {query ? "match your search" : "available"}
+        </p>
       </div>
       {matches.map(([group, items]) => (
         <section key={group} className="directory-section">
@@ -46,7 +64,7 @@ export function Home() {
           ))}</ul>
         </section>
       ))}
-      {!matches.length && <p role="status">No matching service. <button className="underline" onClick={() => setQuery("")}>Show all services</button></p>}
+      {!matches.length && <p role="status">No matching service. <button type="button" className="directory-empty-action" onClick={() => setQuery("")}>Show all services</button></p>}
     </div>
   );
 }

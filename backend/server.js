@@ -1,9 +1,13 @@
-require("dotenv").config({ path: __dirname + '/.env' });
+const path = require("path");
+require("dotenv").config({
+  path: [path.resolve(__dirname, "../.env"), path.resolve(__dirname, ".env")],
+});
 require("./src/config/production").validateProductionConfig();
 const express = require("express");
 const helmet = require("helmet");
 const bodyParser = require("body-parser");
 const { sequelize } = require("./src/models");
+const logger = require("./src/utils/logger");
 
 const paymentRoutes = require("./src/routes/payments");
 const systemRoutes = require("./src/routes/system");
@@ -40,8 +44,9 @@ app.use(helmet({
     }
   }
 }));
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
+app.disable("x-powered-by");
+app.use(bodyParser.json({ limit: "32kb" }));
+app.use(bodyParser.urlencoded({ extended: true, limit: "32kb" }));
 if (process.env.NODE_ENV !== "production") app.use(require("morgan")(":method :status :response-time ms"));
 
 // API Routes
@@ -57,7 +62,6 @@ app.get("/", (req, res) => {
 
 const https = require("https");
 const fs = require("fs");
-const path = require("path");
 
 /* eslint-disable security/detect-non-literal-fs-filename */
 async function getSslCredentials() {
@@ -82,16 +86,21 @@ const PORT = process.env.PORT || 4000;
 (async () => {
   try {
     await sequelize.authenticate();
-    console.log("MySQL connected");
+    logger.info("database.connected");
 
 
     const sslOptions = await getSslCredentials();
 
-    https.createServer(sslOptions, app).listen(PORT, () => {
-      console.log("Secure Backend running on port", PORT);
+    // Bind to loopback: only nginx (same host) should reach the API directly.
+    const HOST = process.env.HOST || "127.0.0.1";
+    https.createServer(sslOptions, app).listen(PORT, HOST, () => {
+      logger.info("server.started", { port: PORT, host: HOST });
     });
   } catch (err) {
-    console.error("Startup error", err);
+    logger.error("server.startup.failed", {
+      errorName: err.name,
+      errorCode: err.code,
+    });
     process.exit(1);
   }
 })();

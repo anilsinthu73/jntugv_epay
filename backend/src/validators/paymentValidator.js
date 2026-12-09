@@ -1,8 +1,34 @@
 const { z } = require("zod");
 
+// Exam fee schedule (authoritative). Must equal feeChart in frontend/src/pages/forms/ExamFeeForm.jsx.
+// TEMPORARY low amounts for live SBI testing; real fees are
+// REGULAR 750, SUPPLEMENTARY 360, REVALUATION 1000, RC 300, SHORT_MEMO 50, SPECIAL_SUPPLY 950.
+const EXAMINATION_FEES = Object.freeze({
+    REGULAR: 7,
+    SUPPLEMENTARY: 1,
+    REVALUATION: 1,
+    RC: 5,
+    SHORT_MEMO: 50,
+    SPECIAL_SUPPLY: 9,
+});
+
+// Certificate fee schedule (authoritative). Must equal certFees in
+// frontend/src/pages/forms/CertificatesForm.jsx. Confirm amounts with the Examination branch / Finance.
+const CERTIFICATE_FEES = Object.freeze({
+    OD_Post_Conv: 1500,
+    OD_Pre_Conv: 3500,
+    PC: 250,
+    CMM: 250,
+    MIGRATION: 600,
+    TRANSCRIPTS: 1000,
+});
+
+// Optional text field capped at its database column size (see src/models).
+const text = (max) => z.string().trim().max(max).optional();
+
 const PaymentInitiateSchema = z.object({
     // Required Base Fields for Payment ID creation
-    student_roll: z.string().min(1, "Student Roll Number is required"),
+    student_roll: z.string().trim().min(1, "Student Roll Number is required").max(50),
     student_name: z.string().trim().min(1).max(100).regex(/^[^|\r\n]+$/, "Invalid character in name"),
     amount: z.union([z.string(), z.number()]).transform(String)
       .pipe(z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/, "Enter a valid INR amount"))
@@ -14,61 +40,78 @@ const PaymentInitiateSchema = z.object({
         "PGCP_COURSE",
         "ADMISSION",
         "AFFILIATION",
-        "HOSTEL_FEE", // Assuming this exists based on logic context
+        "HOSTEL_FEE",
         "OTHER_FEE"
     ]),
-    payment_type: z.string().optional(), // Often synonymous with category or sub-category
+    payment_type: text(100),
 
-    // Optional but recommended
-    email: z.string().email().optional().or(z.literal("")),
+    email: z.string().trim().max(100).email().optional().or(z.literal("")),
     mobile: z.string().regex(/^[0-9]{10}$/).optional().or(z.literal("")),
 
-    // Contextual Fields (Depends on Payment Category)
-    father_name: z.string().optional(),
-    study_status: z.string().optional(),
-    year: z.string().optional(),
-    semester: z.string().optional(),
-    college_code: z.string().optional(),
-    college_name: z.string().optional(),
-    branch_code: z.string().optional(),
-    branch_name: z.string().optional(),
-    course: z.string().optional(),
-    roll_number: z.string().optional(),
+    // Contextual fields (depend on payment category); limits match the payments table
+    father_name: text(150),
+    study_status: text(100),
+    year: text(20),
+    semester: text(20),
+    college_code: text(50),
+    college_name: text(255),
+    branch_code: text(50),
+    branch_name: text(150),
+    course: text(100),
+    roll_number: text(50),
 
-    // Specific Fee Details
-    payment_subtype: z.string().optional(), // Used for exam_type, certificate_type, affiliation_type
-    remarks: z.string().optional(),
-    department: z.string().optional(),
-    fee_type: z.string().optional(),
-    approval_letter_ref: z.string().optional(),
-    admission_ref: z.string().optional(),
-    branch: z.string().optional(),
-    category: z.string().optional(),
-    gender: z.string().optional(),
-    dob: z.string().optional(),
-    aadhar: z.string().optional(),
-    address: z.string().optional(),
-    multiAccountInstructionDtls: z.string().optional(),
-    multiAccountInstructionDetails: z.string().optional(),
-    merchantId: z.string().optional(),
-    aggregatorId: z.string().optional(),
-    operatingMode: z.string().optional(),
-    merchantCountry: z.string().optional(),
-    merchantCurrency: z.string().optional(),
-    merchantCustomerId: z.string().optional(),
-    paymode: z.string().optional(),
-    accessMedium: z.string().optional(),
-    transactionSource: z.string().optional(),
-    successUrl: z.string().optional(),
-    failUrl: z.string().optional(),
+    // Category-specific details (fee detail tables)
+    payment_subtype: text(100), // exam_type, certificate_type, affiliation_type
+    remarks: text(255),
+    department: text(255),
+    fee_type: text(255),
+    approval_letter_ref: text(255),
+    admission_ref: text(255),
+    branch: text(255),
+    category: text(255),
+    gender: text(20),
+    dob: text(20),
+    aadhar: text(14),
+    address: text(1000),
+    // SBI gateway parameters (merchant ID, return URLs, split instructions, paymode, etc.)
+    // are deliberately not accepted from the browser: the server builds them from .env.
 }).superRefine((data, ctx) => {
-    // Add specific checks if necessary
     if (data.payment_category === "UNIVERSITY_EXAMINATION" && !data.semester) {
         ctx.addIssue({
             code: z.ZodIssueCode.custom,
             message: "Semester is required for University Examination",
             path: ["semester"],
         });
+    }
+    if (data.payment_category === "UNIVERSITY_EXAMINATION") {
+        if (!Object.hasOwn(EXAMINATION_FEES, data.payment_subtype)) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "Select a valid examination fee type",
+                path: ["payment_subtype"],
+            });
+        } else if (data.amount !== EXAMINATION_FEES[data.payment_subtype]) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "Examination fee does not match the selected fee type",
+                path: ["amount"],
+            });
+        }
+    }
+    if (data.payment_category === "CERTIFICATE") {
+        if (!Object.hasOwn(CERTIFICATE_FEES, data.payment_subtype)) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "Select a valid certificate type",
+                path: ["payment_subtype"],
+            });
+        } else if (data.amount !== CERTIFICATE_FEES[data.payment_subtype]) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "Certificate fee does not match the selected certificate",
+                path: ["amount"],
+            });
+        }
     }
     if (data.payment_category === "PHD_FEE" && !data.fee_type) {
         ctx.addIssue({
@@ -77,28 +120,6 @@ const PaymentInitiateSchema = z.object({
             path: ["fee_type"],
         });
     }
-
-    const multiAccountStr = data.multiAccountInstructionDtls || data.multiAccountInstructionDetails;
-    if (multiAccountStr) {
-        const splitString = multiAccountStr.replace(/{AMOUNT}/g, String(data.amount));
-        const splits = splitString.split('||');
-        let sum = 0;
-        for (const split of splits) {
-            const parts = split.split('|');
-            if (parts.length > 0 && !isNaN(parts[0])) {
-                sum += parseFloat(parts[0]);
-            }
-        }
-        
-        // Use a small epsilon for floating point comparison if necessary, but amounts should be exact
-        if (Math.abs(sum - data.amount) > 0.01) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                message: `Sum of split amounts (${sum}) does not match the total amount (${data.amount})`,
-                path: [data.multiAccountInstructionDtls ? "multiAccountInstructionDtls" : "multiAccountInstructionDetails"],
-            });
-        }
-    }
 });
 
-module.exports = { PaymentInitiateSchema };
+module.exports = { PaymentInitiateSchema, EXAMINATION_FEES, CERTIFICATE_FEES };

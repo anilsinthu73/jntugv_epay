@@ -22,6 +22,7 @@ export function CertificatesForm() {
   const [paymentData, setPaymentData] = useState(null);
   const formRef = useRef(null);
 
+  // Must equal CERTIFICATE_FEES in backend/src/validators/paymentValidator.js (server rejects other amounts).
   const certFees = {
     OD_Post_Conv: 1500,
     OD_Pre_Conv: 3500,
@@ -241,7 +242,7 @@ export function CertificatesForm() {
             label="Certificate Fee (INR)"
             type="number"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            readOnly
             required
           />
 

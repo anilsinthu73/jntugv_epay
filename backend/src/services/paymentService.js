@@ -2,9 +2,11 @@ const db = require("../models");
 const { feeInstruction } = require("../utils/feeSettlement");
 const Payment = db.Payment;
 const { SBIEPayClient } = require("epay_nodejs_sdk");
-const AES256 = require("../utils/encryptor");
+const SBIChecksum = require("../utils/encryptor");
 const { randomBytes } = require("crypto");
-const aes = new AES256();
+const logger = require("../utils/logger");
+const { logEncrypt, logDecrypt } = require("../utils/sbiCryptoLog");
+const aes = new SBIChecksum();
 
 
 const successStatuses = new Set(["SUCCESS", "PAID"]);
@@ -35,10 +37,53 @@ function parseFeeGst(totalFeeGst) {
   };
 }
 
+function deriveSbiReturnUrl(returnUrl, outcome) {
+  const url = new URL(returnUrl);
+  if (!url.pathname.endsWith("/return")) {
+    throw new Error("RETURN_URL must end with /return");
+  }
+  url.pathname = `${url.pathname.slice(0, -"/return".length)}/${outcome}`;
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
 function parseSbiBrowserResponse(decrypted) {
   const parts = String(decrypted || "").split("|");
   const statusCandidates = ["SUCCESS", "PAID", "FAIL", "FAILED", "PENDING", "ABORT", "ABORTED", "REFUNDED"];
   const statusIndex = parts.findIndex((part) => statusCandidates.includes(String(part || "").toUpperCase()));
+
+  if (
+    parts.length >= 16 &&
+    statusIndex === 2 &&
+    parts[4] === "INR" &&
+    /^JNTUGV[a-z0-9]{1,64}$/i.test(parts[6] || "")
+  ) {
+    return {
+      format: "DOUBLE_VERIFICATION",
+      // SBIePay packet: Merchant ID|ATRN|Status|Country|Currency|Other Details|
+      // Merchant Order No|Amount|Status Description|Bank Code|Bank Ref No|
+      // Transaction Date|Pay Mode|CIN|Merchant ID|Total Fee GST|Ref1..Ref10
+      merchantId: parts[0],
+      atrn: parts[1],
+      status: parts[2],
+      country: parts[3],
+      currency: parts[4],
+      customerName: parts[5],
+      merchantTxnId: parts[6],
+      amount: parts[7],
+      statusDescription: parts[8],
+      bankCode: parts[9],
+      bankReferenceNumber: parts[10],
+      transactionDate: parts[11],
+      payMode: parts[12],
+      cin: parts[13],
+      responseMerchantId: parts[14],
+      totalFeeGst: parts[15],
+      ...parseFeeGst(parts[15]),
+      rawParts: parts
+    };
+  }
 
   if (statusIndex === 2) {
     return {
@@ -138,7 +183,7 @@ async function buildReturnPayload(decrypted, encryptedPayload) {
 }
 
 exports.initiate = async (data) => {
-  const feeSplit = feeInstruction(data);
+  const feeSplit = feeInstruction(data); //50|
 
   const merchantTxnId = "JNTUGV" + randomBytes(12).toString("hex");
 
@@ -157,8 +202,8 @@ exports.initiate = async (data) => {
 
     // SBI sends encrypted browser responses to these URLs. Route through the backend
     // first so we can decrypt, store, and then redirect to the correct client page.
-    const successUrl = returnUrl;
-    const failUrl = returnUrl;
+    const successUrl = deriveSbiReturnUrl(returnUrl, "success");
+    const failUrl = deriveSbiReturnUrl(returnUrl, "failure");
 
     const merchantOrderNo = merchantTxnId;
     const merchantCustomerId = process.env.SBI_MERCHANT_CUSTOMER_ID || "2";
@@ -168,12 +213,21 @@ exports.initiate = async (data) => {
 
     // Build the pipe-separated singleRequest string as per Bank Shared Code
     const singleRequest = `${merchantId}|${operatingMode}|${merchantCountry}|${merchantCurrency}|${TotalDueAmount}|${Otherdetail}|${successUrl}|${failUrl}|${aggregatorId}|${merchantOrderNo}|${merchantCustomerId}|${paymode}|${accessMedium}|${transactionSource}`;
-    // Handle the Multi-Account Splits (support both camelCase and snake_case naming)
+    // Multi-account settlement instruction built server-side: amount|INR|settlementCode
     const multiAccountsStr = feeSplit;
-    // Encrypt using Encryptor.js as requested
+    // AES-128-CBC exactly as in the bank-supplied SBIChecksum sample (see utils/encryptor.js)
     const encryptionKey = process.env.SBI_ENCRYPTION_KEY_BASE64;
     const encryptTrans = aes.encrypt(singleRequest, encryptionKey);
-    const encryptMAId = aes.encrypt(multiAccountsStr, encryptionKey);
+    // SBI_SEND_MULTI_ACCOUNT=false omits MultiAccountInstructionDtls (as in the bank's own sample form);
+    // SBI then settles to the merchant's primary account. Default: send it.
+    const sendMultiAccount = process.env.SBI_SEND_MULTI_ACCOUNT !== "false";
+    const decryptFn = (c, k) => aes.decrypt(c, k);
+    logEncrypt({ merchantTxnId, field: "EncryptTrans", plaintext: singleRequest, ciphertext: encryptTrans, key: encryptionKey, decryptFn, maskIndexes: [5] });
+    let encryptMAId = null;
+    if (sendMultiAccount) {
+      encryptMAId = aes.encrypt(multiAccountsStr, encryptionKey);
+      logEncrypt({ merchantTxnId, field: "MultiAccountInstructionDtls", plaintext: multiAccountsStr, ciphertext: encryptMAId, key: encryptionKey, decryptFn });
+    }
 
     const actionUrl = "https://epay.sbi.bank.in/secure/AggregatorHostedListener";
 
@@ -188,13 +242,13 @@ exports.initiate = async (data) => {
       study_status: data.study_status,
       email: data.email,
       mobile: data.mobile,
-      year: data.year,
+      current_year: data.year,
+      semester: data.semester,
       college_code: data.college_code,
       college_name: data.college_name,
       branch_code: data.branch_code,
       branch_name: data.branch_name,
       course: data.course,
-      roll_number: data.roll_number,
       payment_type: data.payment_type,
       payment_category: data.payment_category,
       amount: data.amount,
@@ -254,32 +308,19 @@ exports.initiate = async (data) => {
       action: actionUrl,
       method: "POST",
       merchantTxnId,
-      fields: {
-        EncryptTrans: encryptTrans,
-        MultiAccountInstructionDtls: encryptMAId,
-        MultiAccountInstructionDetails: encryptMAId,
-        multiAccountInstructionDetails: encryptMAId,
-        merchIdVal: merchantId,
-        // Individual fields for the form
-        merchId: merchantId,
-        operatingMode: operatingMode,
-        merchantCountry: merchantCountry,
-        merchantCurrency: merchantCurrency,
-        amount: TotalDueAmount,
-        otherDetail: Otherdetail,
-        successUrl: successUrl,
-        failUrl: failUrl,
-        aggregatorId: aggregatorId,
-        merchantOrderNo: merchantOrderNo,
-        merchantCustomerId: merchantCustomerId,
-        paymode: paymode,
-        accessMedium: accessMedium,
-        transactionSource: transactionSource
-      }
+      // SBI AggregatorHostedListener parameters: EncryptTrans, MultiAccountInstructionDtls
+      // (unless SBI_SEND_MULTI_ACCOUNT=false) and merchIdVal. All request details (amount, return URLs,
+      // order no., paymode, etc.) travel only inside the encrypted EncryptTrans string.
+      fields: sendMultiAccount
+        ? { EncryptTrans: encryptTrans, MultiAccountInstructionDtls: encryptMAId, merchIdVal: merchantId }
+        : { EncryptTrans: encryptTrans, merchIdVal: merchantId }
     };
 
   } catch (error) {
-    console.error("SBI ePay Crypto/Hosted Form Error:", error.message);
+    logger.error("payment.hosted_form.failed", {
+      errorName: error.name,
+      errorCode: error.code,
+    });
     throw error;
   }
 };
@@ -346,7 +387,7 @@ exports.verifyTransactionWithBank = async merchantTxnId => {
   if (!txn) return null;
   const client = new SBIEPayClient({
     apiKey: process.env.SBI_MERCHANT_ID, apiSecret: process.env.SBI_MERCHANT_KEY,
-    encryptionKey: process.env.SBI_ENCRYPTION_KEY_BASE64
+    encryptionKey: process.env.SBI_ENCRYPTION_KEY
   }, "LIVE", false);
   const response = await client.order.transactionOrders({ orderRefNumber: merchantTxnId });
   const row = response?.status === 1 && Array.isArray(response.data)
@@ -366,19 +407,27 @@ exports.verifyTransactionWithBank = async merchantTxnId => {
       { where: { merchantTxnId, status: txn.status } });
     if (!changed) throw new Error("Concurrent verification; retry inquiry");
   }
-  return exports.getStatus(merchantTxnId);
+  const payment = await exports.getStatus(merchantTxnId);
+  logger.info("payment.bank_verification.completed", { status: payment?.status });
+  return payment;
 };
 
 exports.decodeReturnPayload = async (encryptedPayload) => {
   try {
     const encryptionKey = process.env.SBI_ENCRYPTION_KEY_BASE64;
 
-    // Decrypt using Encryptor.js
-    const decrypted = aes.decrypt(encryptedPayload, encryptionKey);
-
-    return await buildReturnPayload(decrypted, encryptedPayload);
+    let decrypted;
+    try {
+      decrypted = aes.decrypt(encryptedPayload, encryptionKey);
+    } catch (error) {
+      logDecrypt({ ciphertext: encryptedPayload, key: encryptionKey, error });
+      throw error;
+    }
+    const payload = await buildReturnPayload(decrypted, encryptedPayload);
+    logDecrypt({ ciphertext: encryptedPayload, key: encryptionKey, plaintext: decrypted, parsed: payload.parsed });
+    return payload;
   } catch (error) {
-    console.error("Failed to decode return payload using Encryptor.js:", error);
+    logger.warn("payment.return.decrypt.failed", { errorName: error.name, errorCode: error.code });
     return null;
   }
 };
@@ -387,7 +436,7 @@ exports.parseReturnPayload = async (plainPayload) => {
   try {
     return await buildReturnPayload(plainPayload, null);
   } catch (error) {
-    console.error("Failed to parse plain SBI return payload:", error);
+    logger.warn("payment.return.parse.failed", { errorName: error.name, errorCode: error.code });
     return null;
   }
 };

@@ -20,6 +20,7 @@ function feeInstruction(data) {
     error.code = "FEE_SETTLEMENT_UNAVAILABLE";
     throw error;
   }
+  // SBI MultiAccountInstructionDtls format: amount|INR|settlementCode (e.g. 50|INR|<code>)
   return key ? `${data.amount}|INR|${code}` : null;
 }
 

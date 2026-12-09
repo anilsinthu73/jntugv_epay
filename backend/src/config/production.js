@@ -1,3 +1,7 @@
+function livePaymentsEnabled(env = process.env) {
+  return env.PAYMENTS_ENABLED === "true" && env.SBI_ENVIRONMENT === "LIVE";
+}
+
 function validateProductionConfig(env = process.env) {
   const required = [
     "DB_HOST",
@@ -40,4 +44,4 @@ function validateProductionConfig(env = process.env) {
     }
   }
 }
-module.exports = { validateProductionConfig };
+module.exports = { livePaymentsEnabled, validateProductionConfig };

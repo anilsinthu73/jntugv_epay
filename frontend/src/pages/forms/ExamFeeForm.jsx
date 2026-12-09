@@ -22,32 +22,38 @@ export function ExamFeeForm({ pharmacy = false }) {
 
   const [processing, setProcessing] = useState(false);
   const [paymentData, setPaymentData] = useState(null);
+  const [formError, setFormError] = useState("");
 
   const formRef = useRef(null);
+  const paymentRequestInProgress = useRef(false);
 
   // Auto-submit SBI form
   useEffect(() => {
     if (paymentData) {
       if (paymentData.method === "GET") {
-        // Direct redirect for SbiePay generated tokens so we don't mangle the URL
         window.location.href = paymentData.action;
       } else if (formRef.current) {
-        // Fallback or old POST based integration
         formRef.current.submit();
+      } else {
+        paymentRequestInProgress.current = false;
+        setPaymentData(null);
+        setFormError("We couldn't open SBI ePay. Check transaction history before trying again, or contact support.");
       }
     }
   }, [paymentData]);
 
-  /* ------------------------------
-      Exam Fee Mapping (Customizable)
-     ------------------------------ */
+  /* Exam fee schedule. MUST equal EXAMINATION_FEES in
+     backend/src/validators/paymentValidator.js, or the server rejects the payment
+     with "Examination fee does not match the selected fee type".
+     TEMPORARY low amounts for live SBI testing; real fees are
+     REGULAR 750, SUPPLEMENTARY 360, REVALUATION 1000, RC 300, SHORT_MEMO 50, SPECIAL_SUPPLY 950. */
   const feeChart = {
-    REGULAR: 750,
-    SUPPLEMENTARY: 360,
-    REVALUATION: 1000,
-    RC: 300,
+    REGULAR: 7,
+    SUPPLEMENTARY: 1,
+    REVALUATION: 1,
+    RC: 5,
     SHORT_MEMO: 50,
-    SPECIAL_SUPPLY: 950,
+    SPECIAL_SUPPLY: 9,
   };
 
   const examDescriptions = {
@@ -76,15 +82,21 @@ export function ExamFeeForm({ pharmacy = false }) {
 
   async function submit(e) {
     e.preventDefault();
+    if (paymentRequestInProgress.current || paymentData) return;
 
-    if (!isValidHTNo(ht)) return alert("Invalid Hallticket format");
-    if (pharmacy && parsedInfo?.course !== "B.Pharmacy") return alert("Enter a B.Pharmacy hall ticket for this examination fee.");
-    if (!pharmacy && parsedInfo?.course === "B.Pharmacy") return alert("Choose B.Pharmacy examinations on the payment services page.");
+    setFormError("");
+    if (!isValidHTNo(ht)) return setFormError("Enter a valid hallticket number to continue.");
+    if (pharmacy && parsedInfo?.course !== "B.Pharmacy") {
+      return setFormError("Enter a B.Pharmacy hallticket number for this examination fee.");
+    }
+    if (!pharmacy && parsedInfo?.course === "B.Pharmacy") {
+      return setFormError("This hallticket is for B.Pharmacy. Choose B.Pharmacy examinations from the payment services page.");
+    }
     // Parsed info is now for display/verification only, not blocking.
-    if (!name.trim()) return alert("Name is required");
-    if (mobile && mobile.length !== 10) return alert("Mobile number must be exactly 10 digits");
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return alert("Invalid email format");
-    if (!amount || Number(amount) <= 0) return alert("Valid fee amount is required");
+    if (!name.trim()) return setFormError("Enter the student's name.");
+    if (mobile && mobile.length !== 10) return setFormError("Enter a 10-digit mobile number.");
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setFormError("Enter a valid email address.");
+    if (!amount || Number(amount) <= 0) return setFormError("The fee amount is unavailable. Please contact support.");
 
     const payload = {
       student_roll: ht,
@@ -113,194 +125,210 @@ export function ExamFeeForm({ pharmacy = false }) {
     };
 
     try {
+      paymentRequestInProgress.current = true;
       setProcessing(true);
       const res = await initiatePayment(payload);
       setPaymentData(res);
     } catch (err) {
-      console.error(err);
-      alert(err.response?.data?.error || "Failed to initiate payment");
+      if (err.response?.status === 503) {
+        setFormError("Online payments are temporarily unavailable. Please try again later.");
+      } else if (err.code === "INVALID_GATEWAY_REDIRECT") {
+        setFormError("We couldn't open SBI ePay securely. Check transaction history before trying again, or contact support.");
+      } else {
+        setFormError("We couldn't start your payment. Check transaction history before trying again, or contact support.");
+      }
+      paymentRequestInProgress.current = false;
     } finally {
       setProcessing(false);
     }
   }
 
   return (
-    <div className="max-w-2xl mx-auto p-5">
-
-      {/* HEADER */}
-      <div className="academic-form-heading">
-        <h2 className="text-xl font-semibold flex items-center gap-2">
+    <div className="exam-page">
+      <header className="exam-heading">
+        <p className="exam-eyebrow">JNTU-GV • Secure fee payment</p>
+        <h1>
           {pharmacy ? "B.Pharmacy examination fees" : "Examination fees"}
-        </h2>
-        <p className="text-sm mt-1 opacity-90">
-          Pay semester examination fees, supplementary, revaluation & more.
+        </h1>
+        <p>
+          Enter your student details, review the fee and continue to SBI ePay.
         </p>
+        <ol className="exam-steps" aria-label="Payment steps">
+          <li className="exam-step-active"><span>1</span> Enter details</li>
+          <li><span>2</span> Review fee</li>
+          <li><span>3</span> Pay securely</li>
+        </ol>
+      </header>
+
+      <div className="exam-layout">
+        <section className="exam-form-card" aria-labelledby="exam-form-title">
+          <h2 id="exam-form-title">Student and examination details</h2>
+          <p className="exam-form-intro">Fields marked with * are required.</p>
+
+          <form onSubmit={submit} onChange={() => setFormError("")}>
+            {formError && <p className="exam-error" role="alert">{formError}</p>}
+
+            <fieldset className="exam-fieldset">
+              <legend>Student information</legend>
+              <Input
+                label="Hallticket number *"
+                placeholder="e.g. 22XX1A1234"
+                value={ht}
+                onChange={(e) => setHt(e.target.value.toUpperCase())}
+                autoComplete="off"
+                required
+              />
+
+              {parsedInfo && (
+                <div className="exam-student-preview" role="status">
+                  <strong>Hallticket details (auto-detected)</strong>
+                  <dl>
+                    <div><dt>College</dt><dd>{parsedInfo.college}</dd></div>
+                    <div><dt>Branch</dt><dd>{parsedInfo.branch}</dd></div>
+                    <div><dt>Course</dt><dd>{parsedInfo.course}</dd></div>
+                    <div><dt>Admission year</dt><dd>20{parsedInfo.year}</dd></div>
+                  </dl>
+                </div>
+              )}
+
+              <div className="exam-form-grid">
+                <Input
+                  label="Student name *"
+                  placeholder="Enter full name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  autoComplete="name"
+                  required
+                />
+                <Input
+                  label="Father's name *"
+                  placeholder="Enter father's name"
+                  value={fatherName}
+                  onChange={(e) => setFatherName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <Select
+                label="Study status *"
+                value={studyStatus}
+                onChange={(e) => setStudyStatus(e.target.value)}
+                required
+                options={[
+                  { value: "PURSUING", label: "Pursuing" },
+                  { value: "COMPLETED", label: "Completed" },
+                  { value: "DISCONTINUED", label: "Discontinued" },
+                ]}
+              />
+
+              <div className="exam-form-grid">
+                <Input
+                  label="Email address *"
+                  type="email"
+                  placeholder="student@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  required
+                />
+                <Input
+                  label="Mobile number *"
+                  type="tel"
+                  inputMode="numeric"
+                  placeholder="10-digit mobile number"
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  autoComplete="tel-national"
+                  required
+                />
+              </div>
+            </fieldset>
+
+            <fieldset className="exam-fieldset">
+              <legend>Examination information</legend>
+              <div className="exam-form-grid">
+                <Select
+                  label="Present year *"
+                  value={manualYear}
+                  onChange={(e) => setManualYear(e.target.value)}
+                  required
+                  options={[
+                    { value: "I", label: "I Year" },
+                    { value: "II", label: "II Year" },
+                    { value: "III", label: "III Year" },
+                    { value: "IV", label: "IV Year" },
+                  ]}
+                />
+                <Select
+                  label="Present semester *"
+                  value={manualSem}
+                  onChange={(e) => setManualSem(e.target.value)}
+                  required
+                  options={[
+                    { value: "I", label: "I Semester" },
+                    { value: "II", label: "II Semester" },
+                  ]}
+                />
+              </div>
+
+              <Select
+                label="Examination type *"
+                value={examType}
+                onChange={(e) => setExamType(e.target.value)}
+                required
+                options={[
+                  { value: "REGULAR", label: "Regular examination" },
+                  { value: "SUPPLEMENTARY", label: "Supplementary" },
+                  { value: "REVALUATION", label: "Revaluation" },
+                  { value: "RC", label: "Recounting (RC)" },
+                  { value: "SHORT_MEMO", label: "Short memo" },
+                  { value: "SPECIAL_SUPPLY", label: "Special supplementary" },
+                ]}
+              />
+              <p className="exam-description"><strong>About this fee:</strong> {examDescriptions[examType]}</p>
+            </fieldset>
+
+            <PaymentPolicyConsent />
+            <Button
+              type="submit"
+              className="exam-submit"
+              loading={processing}
+              loadingText="Connecting to SBI ePay…"
+              disabled={processing || Boolean(paymentData)}
+            >
+              {paymentData ? "Redirecting to SBI ePay…" : "Continue to secure payment"}
+            </Button>
+            {paymentData && (
+              <p className="exam-redirect-status" role="status" aria-live="polite">
+                Redirecting to SBI ePay securely. Please wait…
+              </p>
+            )}
+          </form>
+        </section>
+
+        <aside className="exam-aside" aria-label="Fee and payment information">
+          <section className="exam-summary">
+            <p className="exam-summary-kicker">Your selection</p>
+            <h2>Payment summary</h2>
+            <dl>
+              <div><dt>Examination type</dt><dd>{examType.replaceAll("_", " ")}</dd></div>
+              <div className="exam-total"><dt>Fee amount</dt><dd>₹{amount || "—"}</dd></div>
+            </dl>
+            <p>Confirm the details above before continuing to the bank’s secure payment page.</p>
+          </section>
+          <section className="exam-guidance">
+            <h2>Before you continue</h2>
+            <ul>
+              <li>Enter your hallticket number exactly as shown in University records.</li>
+              <li>Supplementary fees may apply per subject.</li>
+              <li>Keep the transaction reference after returning from SBI ePay.</li>
+            </ul>
+            <p className="exam-guidance-warning">Incorrect details may delay examination processing. Review your information before payment.</p>
+          </section>
+        </aside>
       </div>
 
-      {/* INSTRUCTIONS */}
-      <div className="bg-white p-5 rounded-xl shadow border border-gray-200 mb-6">
-        <h3 className="text-lg font-semibold mb-2 text-gray-900">Important Information</h3>
-
-        <ul className="list-disc pl-5 text-sm text-gray-800 space-y-1">
-          <li>Enter your hallticket number exactly as per university records.</li>
-          <li>Select the correct examination type before proceeding.</li>
-          <li>Fees are based on university circulars — automatically updated.</li>
-          <li>Multiple subjects in supplementary exams require *per-subject* fee payment.</li>
-        </ul>
-
-        <div className="text-xs text-red-600 mt-3">
-          ⚠ Incorrect details may lead to rejection of exam registration.
-        </div>
-      </div>
-
-      {/* MAIN FORM */}
-      <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
-
-        <form onSubmit={submit} className="space-y-4">
-
-          {/* HT No */}
-          <Input
-            label="Hallticket Number"
-            placeholder="22XX1A1234"
-            value={ht}
-            onChange={(e) => setHt(e.target.value.toUpperCase())}
-            required
-          />
-
-          {/* LIVE PARSED INFO */}
-          {parsedInfo && (
-            <div className="bg-green-50 border border-green-200 p-3 rounded text-sm text-green-900">
-              <div className="font-medium mb-1">Verified Student Info</div>
-              <div>College: {parsedInfo.college}</div>
-              <div>Branch: {parsedInfo.branch}</div>
-              <div>Course: {parsedInfo.course}</div>
-              <div>Admitted Batch: 20{parsedInfo.year}</div>
-            </div>
-          )}
-
-          {/* Student Name */}
-          <Input
-            label="Student Name"
-            placeholder="Enter full name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-          />
-
-          <Input
-            label="Father Name"
-            placeholder="Enter father's name"
-            value={fatherName}
-            onChange={(e) => setFatherName(e.target.value)}
-            required
-          />
-
-          <Select
-            label="Study Status"
-            value={studyStatus}
-            onChange={(e) => setStudyStatus(e.target.value)}
-            required
-            options={[
-              { value: "PURSUING", label: "Pursuing" },
-              { value: "COMPLETED", label: "Completed" },
-              { value: "DISCONTINUED", label: "Discontinued" },
-            ]}
-          />
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Input
-              label="Email Address"
-              type="email"
-              placeholder="student@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-            <Input
-              label="Mobile Number"
-              type="tel"
-              placeholder="9876543210"
-              value={mobile}
-              onChange={(e) => {
-                const val = e.target.value.replace(/\D/g, "").slice(0, 10);
-                setMobile(val);
-              }}
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Select
-              label="Present Year"
-              value={manualYear}
-              onChange={(e) => setManualYear(e.target.value)}
-              required
-              options={[
-                { value: "I", label: "I Year" },
-                { value: "II", label: "II Year" },
-                { value: "III", label: "III Year" },
-                { value: "IV", label: "IV Year" },
-              ]}
-            />
-            <Select
-              label="Present Semester"
-              value={manualSem}
-              onChange={(e) => setManualSem(e.target.value)}
-              required
-              options={[
-                { value: "I", label: "I Semester" },
-                { value: "II", label: "II Semester" },
-              ]}
-            />
-          </div>
-
-          {/* Exam Type */}
-          <Select
-            label="Examination Type"
-            value={examType}
-            onChange={(e) => setExamType(e.target.value)}
-            required
-            options={[
-              { value: "REGULAR", label: "Regular Examination" },
-              { value: "SUPPLEMENTARY", label: "Supplementary" },
-              { value: "REVALUATION", label: "Revaluation" },
-              { value: "RC", label: "Recounting (RC)" },
-              { value: "SHORT_MEMO", label: "Short Memo" },
-              { value: "SPECIAL_SUPPLY", label: "Special Supplementary" },
-            ]}
-          />
-
-          {/* Exam Description */}
-          <div className="bg-gray-50 border border-gray-200 p-3 rounded text-sm text-gray-800">
-            <strong>About:</strong> {examDescriptions[examType]}
-          </div>
-
-          {/* Amount */}
-          <Input
-            label="Fee Amount (INR)"
-            type="number"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            required
-          />
-
-          {/* Payment Summary */}
-          <div className="bg-blue-50 border border-blue-200 p-3 rounded text-sm text-blue-900">
-            <div className="font-medium">Payment Summary</div>
-            <div className="mt-1">Exam Type: {examType}</div>
-            <div>Fee: ₹{amount}</div>
-          </div>
-
-          <PaymentPolicyConsent />
-          {/* Submit */}
-          <Button className="w-full mt-4" disabled={processing}>
-            {processing ? "Processing..." : "Proceed to Secure Payment →"}
-          </Button>
-        </form>
-      </div>
-
-      {/* SBI Hidden Form */}
-      {paymentData && (
+      {paymentData?.method === "POST" && (
         <form
           ref={formRef}
           method={paymentData.method || "POST"}

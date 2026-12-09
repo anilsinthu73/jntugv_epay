@@ -1,4 +1,4 @@
-﻿const { validateProductionConfig } = require("../src/config/production");
+const { livePaymentsEnabled, validateProductionConfig } = require("../src/config/production");
 const valid = () => ({
   DB_HOST: "db",
   DB_USER: "epay",
@@ -19,6 +19,13 @@ test("accepts complete production configuration and maintenance mode", () => {
   expect(() =>
     validateProductionConfig({ ...valid(), PAYMENTS_ENABLED: "false" }),
   ).not.toThrow();
+});
+test.each([
+  [{ PAYMENTS_ENABLED: "true", SBI_ENVIRONMENT: "LIVE" }, true],
+  [{ PAYMENTS_ENABLED: "false", SBI_ENVIRONMENT: "LIVE" }, false],
+  [{ PAYMENTS_ENABLED: "true", SBI_ENVIRONMENT: "SANDBOX" }, false],
+])("live payment gate follows both runtime flags", (env, expected) => {
+  expect(livePaymentsEnabled(env)).toBe(expected);
 });
 test.each([
   { SBI_ENVIRONMENT: "SANDBOX" },
