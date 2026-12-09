@@ -1,5 +1,4 @@
-import { useId } from "react";
-import styles from "../styles/components/Input.module.css";
+import React, { useId } from "react";
 
 export function Input({ label, error, className = "", id, ...props }) {
   const generatedId = useId();
@@ -8,22 +7,20 @@ export function Input({ label, error, className = "", id, ...props }) {
   const describedBy = [props["aria-describedby"], error && errorId].filter(Boolean).join(" ");
 
   return (
-    <div className="mb-4">
+    <div className="field" style={{ marginBottom: "1rem" }}>
       {label && (
-        <label htmlFor={inputId} className="mb-1 block text-sm font-semibold text-slate-800">
-          {label}
+        <label htmlFor={inputId}>
+          {label}{props.required && <span aria-hidden="true" style={{ color: "var(--danger)" }}> *</span>}
         </label>
       )}
-
       <input
         {...props}
         id={inputId}
         aria-invalid={error ? true : props["aria-invalid"]}
         aria-describedby={describedBy || undefined}
-        className={`${styles.input} ${error ? styles.inputError : ""} ${className}`.trim()}
+        className={`field-control ${className}`.trim()}
       />
-
-      {error && <p id={errorId} className={styles.errorMsg}>{error}</p>}
+      {error && <p id={errorId} className="form-error" style={{ margin: ".35rem 0 0", padding: ".4rem .6rem" }}>{error}</p>}
     </div>
   );
 }

@@ -1,3 +1,6 @@
+import { PageHero } from "../../components/PageHero";
+import { Icon } from "../../components/Icon";
+import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Button } from "../../components/Button";
@@ -100,35 +103,24 @@ export function PhDFeeForm() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto p-4">
+    <div className="form-page">
+      <PageHero eyebrow="JNTU-GV · Research & Development" title="Ph.D. scholar fees" steps>
+        Registration, tuition and semester fees for research scholars of JNTU-GV.
+      </PageHero>
 
-      {/* HEADER */}
-      <div className="academic-form-heading">
-        <h2 className="text-xl font-semibold flex items-center gap-2">
-          🎓 Ph.D. Scholar Fee Payment
-        </h2>
-        <p className="text-sm opacity-90 mt-1">
-          Secure online fee payment portal for research scholars of JNTU-GV.
-        </p>
-      </div>
-
-      {/* INFO CARD */}
-      <div className="bg-white border border-gray-200 rounded-xl shadow p-5 mb-6">
-        <h3 className="text-lg font-semibold text-gray-800 mb-2">Instructions</h3>
-        <ul className="list-disc list-inside text-sm text-gray-700 space-y-1">
-          <li>Enter your official Ph.D. registration number.</li>
-          <li>Select correct department and fee type.</li>
-          <li>Payment details will be stored and verified by the Research Cell.</li>
-          <li>Ensure the amount corresponds to the latest circular.</li>
-        </ul>
-
-        <div className="text-xs text-red-600 mt-3 border-t pt-2">
-          ⚠ Incorrect details may delay academic processing.
+      <div className="notice notice-info">
+        <Icon name="info" />
+        <div>
+          <strong>Before you pay</strong>
+          <ul>
+            <li>Enter your official Ph.D. registration number and select the correct department and fee type.</li>
+            <li>Make sure the amount matches the latest circular. Payments are verified by the Research Cell.</li>
+            <li>Incorrect details may delay academic processing.</li>
+          </ul>
         </div>
       </div>
 
-      {/* FORM */}
-      <div className="bg-white rounded-xl shadow-md border border-gray-200 p-6">
+      <div className="form-card">
         <form onSubmit={submit} className="space-y-4">
 
           {/* Registration Number */}
@@ -233,19 +225,10 @@ export function PhDFeeForm() {
             required
           />
 
-          {/* Summary */}
-          {(feeType && amount) && (
-            <div className="bg-blue-50 border border-blue-200 p-3 rounded text-sm text-blue-900">
-              <strong>Payment Summary</strong>
-              <p className="mt-1">Fee Type: {feeType.replace(/_/g, " ")}</p>
-              <p>Amount: ₹{amount}</p>
-              {department && <p>Department: {department}</p>}
-            </div>
-          )}
-
+          <PaySummary amount={amount} rows={[["Fee type", pretty(feeType)], ["Department", department], ["Registration no.", regNo]]} />
           <PaymentPolicyConsent />
-          <Button disabled={processing} className="w-full mt-4">
-            {processing ? "Processing..." : "Proceed to Payment →"}
+          <Button type="submit" disabled={processing}>
+            {processing ? "Starting secure payment…" : payLabel(amount)}
           </Button>
         </form>
       </div>

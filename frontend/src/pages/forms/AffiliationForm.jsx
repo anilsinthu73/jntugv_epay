@@ -1,3 +1,5 @@
+import { PageHero } from "../../components/PageHero";
+import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
@@ -54,18 +56,14 @@ export function AffiliationForm() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto mt-6">
+    <div className="form-page">
+      <PageHero eyebrow="JNTU-GV · Affiliation" title="College affiliation fees" steps>
+        For colleges affiliated with JNTU-GV: pay annual affiliation and inspection fees as notified by the University.
+      </PageHero>
 
-      {/* PAGE TITLE */}
-      <h2 className="text-2xl font-semibold text-gray-900 mb-3">
-        College Affiliation Fee Payment
-      </h2>
-      <p className="text-gray-600 text-sm mb-6">
-        Colleges affiliated with <strong>JNTU-GV</strong> can pay annual affiliation fees securely through this portal.
-      </p>
-
-      {/* FORM CARD */}
-      <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+      <div className="form-card">
+        <h2>College details</h2>
+        <p className="form-note">Use the college code and name exactly as registered with the University.</p>
 
         <form onSubmit={submit}>
 
@@ -126,10 +124,9 @@ export function AffiliationForm() {
             required
           />
 
+          <PaySummary amount={amount} rows={[["College", collegeName], ["College code", code]]} />
           <PaymentPolicyConsent />
-          <Button type="submit" className="mt-3">
-            Proceed to Payment
-          </Button>
+          <Button type="submit">{payLabel(amount)}</Button>
         </form>
       </div>
 

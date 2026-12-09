@@ -1,17 +1,14 @@
+import { PageHero } from "../components/PageHero";
 import React from "react";
 
 export function PrivacyPolicy() {
   return (
-    <div className="max-w-4xl mx-auto p-4">
-      {/* HERO */}
-      <div className="bg-blue-50 border border-blue-100 p-6 rounded-2xl shadow-sm mb-8">
-        <h1 className="text-2xl font-semibold text-blue-900 mb-2">Privacy Policy</h1>
-        <p className="text-sm text-gray-700">
-          This Privacy Policy explains how Jawaharlal Nehru Technological University Gurajada, Vizianagaram
-          (JNTU-GV) collects, uses, discloses and protects personal information submitted through the
-          Unified Payments Portal (the “Portal”). By using the Portal you consent to the practices described here.
-        </p>
-      </div>
+    <div className="max-w-4xl mx-auto">
+      <PageHero eyebrow="JNTU-GV · Policy" title="Privacy Policy">
+        How Jawaharlal Nehru Technological University Gurajada, Vizianagaram (JNTU-GV) collects, uses,
+        discloses and protects personal information submitted through this Portal. By using the Portal you
+        consent to the practices described here.
+      </PageHero>
 
       {/* PRINCIPLES */}
       <section className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm mb-6">

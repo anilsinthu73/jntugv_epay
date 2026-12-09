@@ -1,3 +1,4 @@
+import { PageHero } from "../components/PageHero";
 import React from "react";
 
 export function FAQ() {
@@ -37,15 +38,10 @@ export function FAQ() {
   ];
 
   return (
-    <div className="max-w-4xl mx-auto p-4">
-
-      {/* HEADER */}
-      <div className="bg-blue-50 border border-blue-100 p-6 rounded-2xl shadow-sm mb-8">
-        <h2 className="text-xl font-semibold text-blue-900 mb-2">Frequently Asked Questions (FAQ)</h2>
-        <p className="text-sm text-gray-700">
-          Answers to common queries regarding fee payments, receipts, and portal functionality.
-        </p>
-      </div>
+    <div className="max-w-4xl mx-auto">
+      <PageHero eyebrow="JNTU-GV · Help" title="Frequently asked questions">
+        Answers to common questions about fee payments, receipts and the portal.
+      </PageHero>
 
       {/* FAQ LIST */}
       <div className="space-y-4">

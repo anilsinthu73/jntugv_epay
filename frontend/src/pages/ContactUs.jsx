@@ -1,3 +1,4 @@
+import { PageHero } from "../components/PageHero";
 import React, { useState } from "react";
 import { Input } from "../components/Input";
 import { Button } from "../components/Button";
@@ -14,18 +15,11 @@ export function ContactUs() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto p-4">
-
-      {/* HEADER */}
-      <div className="bg-blue-50 border border-blue-100 p-6 rounded-2xl shadow-sm mb-8">
-        <h2 className="text-xl font-semibold text-blue-900 mb-2">
-          Contact Us – JNTU-GV Payments Portal
-        </h2>
-        <p className="text-sm text-gray-700">
-          If you have any questions, technical issues, or require support regarding payments,
-          feel free to reach out to us.
-        </p>
-      </div>
+    <div className="max-w-5xl mx-auto">
+      <PageHero eyebrow="JNTU-GV · Support" title="Contact support">
+        For questions or problems with a payment, write to us with your order reference. Never share
+        card details, PINs or OTPs.
+      </PageHero>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
 

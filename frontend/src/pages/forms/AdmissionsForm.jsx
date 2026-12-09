@@ -1,3 +1,6 @@
+import { PageHero } from "../../components/PageHero";
+import { Icon } from "../../components/Icon";
+import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
@@ -69,9 +72,13 @@ export function AdmissionsForm({ pharmacy = false }) {
   }
 
   return (
-    <div className="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-      <h2 className="text-xl font-semibold mb-4">{pharmacy ? "B.Pharmacy admissions" : "Admissions"} payment</h2>
-
+    <div className="form-page">
+      <PageHero title={pharmacy ? "B.Pharmacy admission fees" : "University admission fees"} steps>
+        Enter the applicant's details exactly as in the admission records, then continue to SBI ePay.
+      </PageHero>
+      <section className="form-card" aria-labelledby="admission-form-title">
+      <h2 id="admission-form-title">Applicant details</h2>
+      <p className="form-note">All fields are required unless marked optional.</p>
       <form onSubmit={submit} className="space-y-4">
 
         {/* NAME */}
@@ -227,12 +234,14 @@ export function AdmissionsForm({ pharmacy = false }) {
           required
         />
 
-        {/* SUBMIT BUTTON */}
+        <PaySummary amount={form.amount} rows={[["Course", form.course], ["Branch", form.branch], ["Applicant", form.name]]} />
         <PaymentPolicyConsent />
-        <button type="submit" className="primary w-full py-2 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700">
-          Proceed to Payment
+        <button type="submit" className="btn btn-primary btn-block">
+          <Icon name="lock" />{payLabel(form.amount)}
         </button>
+        <p className="form-foot"><Icon name="shield" /> You will be taken to SBI ePay to complete the payment.</p>
       </form>
+      </section>
 
       {/* SBI FORM AUTO-SUBMIT */}
       {paymentData && (

@@ -3,9 +3,8 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
-import "./global.css";
 import "./index.css";
-import "./academic.css";
+import "./styles/theme.css";
 
 const queryClient = new QueryClient();
 

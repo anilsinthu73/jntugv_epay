@@ -1,3 +1,4 @@
+import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
@@ -288,6 +289,7 @@ export function ExamFeeForm({ pharmacy = false }) {
               <p className="exam-description"><strong>About this fee:</strong> {examDescriptions[examType]}</p>
             </fieldset>
 
+            <PaySummary amount={amount} rows={[["Examination", pretty(examType)], ["Hall ticket", ht], ["Student", name]]} />
             <PaymentPolicyConsent />
             <Button
               type="submit"
@@ -296,7 +298,7 @@ export function ExamFeeForm({ pharmacy = false }) {
               loadingText="Connecting to SBI ePay…"
               disabled={processing || Boolean(paymentData)}
             >
-              {paymentData ? "Redirecting to SBI ePay…" : "Continue to secure payment"}
+              {paymentData ? "Redirecting to SBI ePay…" : payLabel(amount)}
             </Button>
             {paymentData && (
               <p className="exam-redirect-status" role="status" aria-live="polite">

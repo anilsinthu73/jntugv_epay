@@ -1,6 +1,5 @@
 
 import React from "react";
-import "./index.css";
 import { Routes, Route, useLocation } from "react-router-dom";
 
 import { PortalLayout } from "./layouts/PortalLayout";
@@ -50,9 +49,10 @@ const feeRoutes = [
 
 export default function App() {
   const { pathname } = useLocation();
-  const fullWidth = /^\/(terms(?:-and-conditions)?|privacy(?:-policy)?|refund-policy)\/?$/i.test(pathname);
+  const full = /^\/(terms(?:-and-conditions)?|refund-policy|privacy-policy)\/?$/i.test(pathname) ||
+    (policiesVisible && /^\/privacy\/?$/i.test(pathname));
   return (
-    <PortalLayout fullWidth={fullWidth}>
+    <PortalLayout variant={full ? "full" : "page"}>
       <Routes>
         <Route path="/" element={<Home />} />
 

@@ -1,20 +1,13 @@
+import { PageHero } from "../components/PageHero";
 import React from "react";
 
 export function AboutUs() {
   return (
-    <div className="max-w-5xl mx-auto p-4">
-
-      {/* HERO SECTION */}
-      <div className="bg-blue-50 border border-blue-100 rounded-2xl p-6 lg:p-8 shadow-sm mb-10">
-        <h2 className="text-xl lg:text-2xl font-semibold text-blue-900 mb-3">
-          About the Unified Payments Portal – JNTU-GV
-        </h2>
-        <p className="text-gray-700 text-sm sm:text-[15px] leading-relaxed">
-          The Unified Payments Portal is an official digital initiative of
-          <strong> Jawaharlal Nehru Technological University Gurajada, Vizianagaram (JNTU-GV)</strong>,
-          developed to modernize and simplify financial transactions across the university ecosystem.
-        </p>
-      </div>
+    <div className="max-w-5xl mx-auto">
+      <PageHero eyebrow="JNTU-GV · About" title="About the e-Payment Portal">
+        The University's official portal for paying fees online, developed to make payments across
+        JNTU-GV simple, secure and verifiable.
+      </PageHero>
 
       {/* ABOUT PORTAL */}
       <section className="bg-white rounded-2xl shadow-sm border p-6 mb-10">

@@ -1,3 +1,6 @@
+import { PageHero } from "../../components/PageHero";
+import { Icon } from "../../components/Icon";
+import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
@@ -20,6 +23,7 @@ export function CertificatesForm() {
   const [amount, setAmount] = useState("");
 
   const [paymentData, setPaymentData] = useState(null);
+  const [busy, setBusy] = useState(false);
   const formRef = useRef(null);
 
   // Must equal CERTIFICATE_FEES in backend/src/validators/paymentValidator.js (server rejects other amounts).
@@ -65,6 +69,8 @@ export function CertificatesForm() {
     if (mobile && mobile.length !== 10) return alert("Mobile number must be exactly 10 digits");
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return alert("Invalid email format");
     if (!amount || Number(amount) <= 0) return alert("Valid fee amount is required");
+    if (busy || paymentData) return;
+    setBusy(true);
 
     try {
       const res = await initiatePayment({
@@ -87,48 +93,36 @@ export function CertificatesForm() {
       setPaymentData(res);
     } catch (err) {
       alert(err.response?.data?.error || "Unable to initiate payment.");
+      setBusy(false);
     }
   }
 
   return (
-    <div className="max-w-2xl mx-auto p-4">
+    <div className="form-page">
+      <PageHero eyebrow="JNTU-GV · Examination branch" title="Degree certificates & documents" steps>
+        Pay for the Original Degree (OD), Provisional Certificate (PC), Consolidated Marks Memo (CMM), migration
+        certificate and transcripts. The fee is set by the University for the document you choose.
+      </PageHero>
 
-      {/* HEADER */}
-      <div className="academic-form-heading">
-        <h2 className="text-xl font-semibold flex items-center gap-2">
-          Degree document fees
-        </h2>
-        <p className="text-sm mt-1 opacity-90">
-          Pay for OD, PC, CMM, migration certificates and transcripts.
-        </p>
-      </div>
-
-      {/* INSTRUCTIONS */}
-      <div className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm mb-6">
-
-        <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-          📝 Instructions Before Applying
-        </h3>
-
-        <ul className="list-disc ps-5 text-gray-700 mt-3 space-y-1 text-sm">
-          <li>Select the certificate type from the dropdown.</li>
-          <li>Enter a valid JNTU-GV Hallticket Number.</li>
-          <li>Fee amounts automatically follow university guidelines.</li>
-          <li>Ensure your name matches university records.</li>
-        </ul>
-
-        <div className="mt-4 p-4 bg-yellow-50 border border-yellow-300 rounded-lg text-sm text-yellow-900">
-          ⚠️ <strong>Important Notice:</strong>
-          Tatkal / Express certificate services are <strong>permanently discontinued</strong> by JNTU-GV administration.
-        </div>
-
-        <div className="mt-4 p-4 bg-red-50 border border-red-300 rounded-lg text-sm text-red-700">
-          ❗ <strong>Warning:</strong> Incorrect Hallticket or Name may result in certificate rejection without refund.
+      <div className="notice notice-info">
+        <Icon name="info" />
+        <div>
+          <strong>Before you pay</strong>
+          <ul>
+            <li>Select the document, then enter a valid JNTU-GV hall ticket number.</li>
+            <li>Your name must match University records.</li>
+          </ul>
         </div>
       </div>
+      <div className="notice notice-warning">
+        <Icon name="alert" />
+        <span><strong>Tatkal / express certificate services are permanently discontinued.</strong> An incorrect hall ticket
+          number or name may lead to the application being rejected without refund.</span>
+      </div>
 
-      {/* MAIN FORM */}
-      <div className="bg-white border rounded-xl shadow-md p-6">
+      <div className="form-card">
+        <h2>Certificate request</h2>
+        <p className="form-note">Fields marked * are required.</p>
 
         <form onSubmit={submit}>
 
@@ -246,18 +240,9 @@ export function CertificatesForm() {
             required
           />
 
-          {/* Payment Summary */}
-          <div className="mt-5 p-4 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-sm">
-            <strong>💰 Payment Summary</strong>
-            <div className="mt-1">Certificate: <span className="font-medium">{cert}</span></div>
-            <div>Fee Amount: <span className="font-medium">₹{amount}</span></div>
-          </div>
-
+          <PaySummary amount={amount} rows={[["Document", pretty(cert)], ["Hall ticket", ht], ["Name", name]]} />
           <PaymentPolicyConsent />
-          {/* Submit Button */}
-          <Button className="mt-6 w-full text-center">
-            Proceed to Secure Payment →
-          </Button>
+          <Button type="submit" disabled={busy}>{busy ? "Starting secure payment…" : payLabel(amount)}</Button>
         </form>
       </div>
 

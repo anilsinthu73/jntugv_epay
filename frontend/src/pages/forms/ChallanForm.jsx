@@ -1,3 +1,5 @@
+import { PageHero } from "../../components/PageHero";
+import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
@@ -110,26 +112,14 @@ export function ChallanForm() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto p-4">
-      {/* Header */}
-      <div className="bg-white rounded-xl shadow p-5 mb-6 border border-gray-200">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">Direct Challan / Misc Payment</h2>
-            <p className="text-sm text-gray-600 mt-1">
-              Use this form to pay fines, challans or miscellaneous fees. You will receive a receipt and reference ID after successful payment.
-            </p>
-          </div>
-
-          <div className="text-sm text-gray-500 text-right">
-            <div>Reference</div>
-            <div className="mt-1 font-mono font-semibold text-sm text-gray-800">{referenceId}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Form Card */}
-      <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+    <div className="form-page">
+      <PageHero eyebrow="JNTU-GV · Administration" title="Direct challan & miscellaneous fees" steps
+        aside={<>Challan reference<b>{referenceId}</b></>}>
+        Pay fines, challans or other University charges. You will receive a receipt and order reference after payment.
+      </PageHero>
+      <div className="form-card">
+        <h2>Payer and payment details</h2>
+        <p className="form-note">Enter the purpose exactly as stated in the challan or notice.</p>
         <form onSubmit={submit}>
 
           <Input
@@ -162,14 +152,14 @@ export function ChallanForm() {
           <div className="mb-4">
             <label className="block text-sm font-medium text-gray-700 mb-2">Purpose (select or type)</label>
 
-            <div className="flex gap-2 mb-3 flex-wrap">
+            <div className="chips">
               {purposePresets.map((p) => (
                 <button
                   type="button"
                   key={p}
                   onClick={() => applyPreset(p)}
-                  className={`text-sm px-3 py-1 rounded-full border ${purpose === p ? "bg-blue-600 text-white border-blue-600" : "bg-gray-50 text-gray-800 border-gray-200"
-                    } transition`}
+                  className="chip"
+                  aria-pressed={purpose === p}
                 >
                   {p}
                 </button>
@@ -180,7 +170,7 @@ export function ChallanForm() {
               value={purpose}
               onChange={(e) => setPurpose(e.target.value)}
               placeholder="Purpose of payment (e.g., Library fine for overdue books)"
-              className="w-full p-3 border border-gray-300 rounded-lg text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="field-control"
               rows={3}
               required
             />
@@ -212,32 +202,12 @@ export function ChallanForm() {
           </div>
 
           {/* Payment summary + consent */}
-          <div className="mt-4 p-4 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-sm">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="font-medium">Payment Summary</div>
-                <div className="text-xs text-gray-700 mt-1">
-                  Reference: <span className="font-mono">{referenceId}</span>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-sm font-semibold">₹ {amount || "0.00"}</div>
-                <div className="text-xs text-gray-600">Amount payable</div>
-              </div>
-            </div>
-
-            <div className="mt-3 text-xs text-gray-700">
-              By clicking Proceed you agree to the University payment terms and that the details provided are correct.
-            </div>
-          </div>
-
-          <div className="mt-5">
-            <PaymentPolicyConsent />
-            {submitError && <p role="alert" className="my-3 text-sm font-semibold text-red-700">{submitError}</p>}
-            <Button type="submit" disabled={processing} className="w-full">
-              {processing ? "Initiating payment..." : "Proceed to Payment"}
-            </Button>
-          </div>
+          <PaySummary amount={amount} rows={[["Purpose", purpose], ["Category", pretty(category)], ["Challan reference", referenceId]]} />
+          <PaymentPolicyConsent />
+          {submitError && <p role="alert" className="form-error">{submitError}</p>}
+          <Button type="submit" disabled={processing}>
+            {processing ? "Starting secure payment…" : payLabel(amount)}
+          </Button>
         </form>
 
         {/* Optional: quick actions */}

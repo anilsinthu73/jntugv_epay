@@ -1,7 +1,8 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { policiesVisible, policyLinks } from "../policies/policyConfig";
-import styles from "../styles/components/Footer.module.css";
+import { SITE } from "../config/site";
+import { Icon } from "./Icon";
 
 export function Footer() {
   const policies = policiesVisible ? policyLinks : [
@@ -9,31 +10,41 @@ export function Footer() {
     { href: "/terms", label: "Terms & Conditions" }
   ];
   return (
-    <footer className={styles.root}>
-      <div className={styles.grid}>
+    <footer className="site-footer">
+      <div className="container footer-grid">
         <div>
-          <h2>JNTU-GV e-Payment Portal</h2>
-          <p>Jawaharlal Nehru Technological University Gurajada, Vizianagaram</p>
-          <p>© {new Date().getFullYear()} JNTU-GV</p>
+          <div className="footer-brand">
+            <img src="/jntugv-logo.png" alt="" width="48" height="48" />
+            <div>
+              <h2>{SITE.universityShort} {SITE.portal}</h2>
+              <p>{SITE.university}</p>
+            </div>
+          </div>
+          <p>Online payment of University fees. Card, UPI and net-banking details are entered only on the {SITE.gateway} payment page, never on this site.</p>
         </div>
-        <nav aria-label="University services">
+        <nav aria-label="Portal">
           <h3>Portal</h3>
-          <Link to="/">Home</Link>
-          <Link to="/about">About the portal</Link>
+          <Link to="/">All payment services</Link>
           <Link to="/history">Transaction history</Link>
+          <Link to="/about">About the portal</Link>
+          <a href={SITE.website} target="_blank" rel="noopener noreferrer">University website ↗</a>
         </nav>
         <nav aria-label="Payment policies">
           <h3>Policies</h3>
-          {policies.map(({ href, label }) => (
-            <Link key={href} to={href}>{label}</Link>
-          ))}
+          {policies.map(({ href, label }) => <Link key={href} to={href}>{label}</Link>)}
         </nav>
-        <nav aria-label="Payment assistance">
-          <h3>Help with a payment</h3>
-          <Link to="/contact">Contact support</Link>
+        <nav aria-label="Help with a payment">
+          <h3>Help</h3>
           <Link to="/faq">Frequently asked questions</Link>
-          <a href="mailto:support@jntugv.edu.in">support@jntugv.edu.in</a>
+          <Link to="/contact">Contact support</Link>
+          <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a>
         </nav>
+      </div>
+      <div className="footer-bar">
+        <div className="container">
+          <span>© {new Date().getFullYear()} {SITE.universityShort}. All rights reserved. Designed, developed and maintained by <strong>{SITE.developer}</strong>.</span>
+          <span className="sbi-mark"><Icon name="lock" />Payments processed by {SITE.gateway}</span>
+        </div>
       </div>
     </footer>
   );
