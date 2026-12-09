@@ -47,8 +47,8 @@ test("the key is used as a raw string (first 16 characters), not base64-decoded"
 });
 
 test("a bank-encrypted double-verification packet decrypts and parses to the order", async () => {
-  const previous = process.env.SBI_ENCRYPTION_KEY_BASE64;
-  process.env.SBI_ENCRYPTION_KEY_BASE64 = key;
+  const previous = process.env.SBI_ENCRYPTION_KEY;
+  process.env.SBI_ENCRYPTION_KEY = key;
   try {
     jest.doMock("../src/models", () => ({ Payment: {}, sequelize: {} }));
     jest.doMock("epay_nodejs_sdk", () => ({ SBIEPayClient: jest.fn() }));
@@ -62,7 +62,7 @@ test("a bank-encrypted double-verification packet decrypts and parses to the ord
     });
     expect(decoded.parsed).toMatchObject({ atrn: "4560849246012", bankReferenceNumber: "198949", gstPaid: "1.53" });
   } finally {
-    if (previous === undefined) delete process.env.SBI_ENCRYPTION_KEY_BASE64;
-    else process.env.SBI_ENCRYPTION_KEY_BASE64 = previous;
+    if (previous === undefined) delete process.env.SBI_ENCRYPTION_KEY;
+    else process.env.SBI_ENCRYPTION_KEY = previous;
   }
 });

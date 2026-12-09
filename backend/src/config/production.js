@@ -2,6 +2,12 @@ function livePaymentsEnabled(env = process.env) {
   return env.PAYMENTS_ENABLED === "true" && env.SBI_ENVIRONMENT === "LIVE";
 }
 
+// Merchant Encryption Key (MEK): SBI_ENCRYPTION_KEY, used directly for EncryptTrans,
+// MultiAccountInstructionDtls, decrypting SBI's browser returns and the SDK status inquiry.
+function hostedFormKey(env = process.env) {
+  return env.SBI_ENCRYPTION_KEY?.trim() || "";
+}
+
 function validateProductionConfig(env = process.env) {
   const required = [
     "DB_HOST",
@@ -9,12 +15,15 @@ function validateProductionConfig(env = process.env) {
     "DB_NAME",
     "SBI_MERCHANT_ID",
     "SBI_MERCHANT_KEY",
-    "SBI_ENCRYPTION_KEY_BASE64",
+    "SBI_ENCRYPTION_KEY",
     "RECEIPT_SIGNING_KEY",
   ];
   const missing = required.filter((name) => !env[name]?.trim());
   if (missing.length)
     throw new Error("Missing production configuration: " + missing.join(", "));
+  const key = hostedFormKey(env);
+  if (Buffer.byteLength(key) < 16)
+    throw new Error("SBI_ENCRYPTION_KEY must be at least 16 characters.");
   if (env.SBI_ENVIRONMENT !== "LIVE")
     throw new Error("SBI_ENVIRONMENT must be LIVE.");
   if (!["true", "false"].includes(env.PAYMENTS_ENABLED))
@@ -44,4 +53,5 @@ function validateProductionConfig(env = process.env) {
     }
   }
 }
-module.exports = { livePaymentsEnabled, validateProductionConfig };
+module.exports = {
+  hostedFormKey, livePaymentsEnabled, validateProductionConfig };

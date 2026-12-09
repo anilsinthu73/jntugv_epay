@@ -46,13 +46,13 @@ test("matched bank result is applied conditionally", async () => {
 test("SBI initiation uses distinct backend success and failure return URLs", async () => {
   const envKeys = [
     "SBI_MERCHANT_ID",
-    "SBI_ENCRYPTION_KEY_BASE64",
+    "SBI_ENCRYPTION_KEY",
     "RETURN_URL",
     "SBI_SETTLEMENT_OTHER",
   ];
   const previousEnv = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
   process.env.SBI_MERCHANT_ID = "test-merchant";
-  process.env.SBI_ENCRYPTION_KEY_BASE64 = "0123456789abcdef";
+  process.env.SBI_ENCRYPTION_KEY = "0123456789abcdef";
   process.env.RETURN_URL = "https://pay.example.org/api/payment/return";
   process.env.SBI_SETTLEMENT_OTHER = "TESTSETTLEMENT";
 
@@ -70,7 +70,7 @@ test("SBI initiation uses distinct backend success and failure return URLs", asy
     const SBIChecksum = require("../src/utils/encryptor");
     const request = new SBIChecksum().decrypt(
       hostedForm.fields.EncryptTrans,
-      process.env.SBI_ENCRYPTION_KEY_BASE64,
+      process.env.SBI_ENCRYPTION_KEY,
     ).split("|");
 
     expect(request[6]).toBe("https://pay.example.org/api/payment/success");
@@ -84,11 +84,11 @@ test("SBI initiation uses distinct backend success and failure return URLs", asy
 });
 
 test("SBI_SEND_MULTI_ACCOUNT=false posts only EncryptTrans and merchIdVal", async () => {
-  const keys = ["SBI_MERCHANT_ID", "SBI_ENCRYPTION_KEY_BASE64", "RETURN_URL", "SBI_SETTLEMENT_OTHER", "SBI_SEND_MULTI_ACCOUNT"];
+  const keys = ["SBI_MERCHANT_ID", "SBI_ENCRYPTION_KEY", "RETURN_URL", "SBI_SETTLEMENT_OTHER", "SBI_SEND_MULTI_ACCOUNT"];
   const previous = Object.fromEntries(keys.map(k => [k, process.env[k]]));
   Object.assign(process.env, {
     SBI_MERCHANT_ID: "test-merchant",
-    SBI_ENCRYPTION_KEY_BASE64: "0123456789abcdef",
+    SBI_ENCRYPTION_KEY: "0123456789abcdef",
     RETURN_URL: "https://pay.example.org/api/payment/return",
     SBI_SETTLEMENT_OTHER: "TESTSETTLEMENT",
     SBI_SEND_MULTI_ACCOUNT: "false",

@@ -1,5 +1,6 @@
 const db = require("../models");
 const { feeInstruction } = require("../utils/feeSettlement");
+const { hostedFormKey } = require("../config/production");
 const Payment = db.Payment;
 const { SBIEPayClient } = require("epay_nodejs_sdk");
 const SBIChecksum = require("../utils/encryptor");
@@ -216,7 +217,7 @@ exports.initiate = async (data) => {
     // Multi-account settlement instruction built server-side: amount|INR|settlementCode
     const multiAccountsStr = feeSplit;
     // AES-128-CBC exactly as in the bank-supplied SBIChecksum sample (see utils/encryptor.js)
-    const encryptionKey = process.env.SBI_ENCRYPTION_KEY_BASE64;
+    const encryptionKey = hostedFormKey();
     const encryptTrans = aes.encrypt(singleRequest, encryptionKey);
     // SBI_SEND_MULTI_ACCOUNT=false omits MultiAccountInstructionDtls (as in the bank's own sample form);
     // SBI then settles to the merchant's primary account. Default: send it.
@@ -387,7 +388,7 @@ exports.verifyTransactionWithBank = async merchantTxnId => {
   if (!txn) return null;
   const client = new SBIEPayClient({
     apiKey: process.env.SBI_MERCHANT_ID, apiSecret: process.env.SBI_MERCHANT_KEY,
-    encryptionKey: process.env.SBI_ENCRYPTION_KEY
+    encryptionKey: hostedFormKey()
   }, "LIVE", false);
   const response = await client.order.transactionOrders({ orderRefNumber: merchantTxnId });
   const row = response?.status === 1 && Array.isArray(response.data)
@@ -414,7 +415,7 @@ exports.verifyTransactionWithBank = async merchantTxnId => {
 
 exports.decodeReturnPayload = async (encryptedPayload) => {
   try {
-    const encryptionKey = process.env.SBI_ENCRYPTION_KEY_BASE64;
+    const encryptionKey = hostedFormKey();
 
     let decrypted;
     try {

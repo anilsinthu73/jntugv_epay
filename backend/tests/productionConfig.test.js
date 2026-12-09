@@ -1,11 +1,11 @@
-const { livePaymentsEnabled, validateProductionConfig } = require("../src/config/production");
+const { hostedFormKey, livePaymentsEnabled, validateProductionConfig } = require("../src/config/production");
 const valid = () => ({
   DB_HOST: "db",
   DB_USER: "epay",
   DB_NAME: "epay",
   SBI_MERCHANT_ID: "merchant",
-  SBI_MERCHANT_KEY: "secret",
-  SBI_ENCRYPTION_KEY_BASE64: "bank-key",
+  SBI_MERCHANT_KEY: "merchant-key",
+  SBI_ENCRYPTION_KEY: "merchant-encryption-key-0123456789ab=",
   RECEIPT_SIGNING_KEY: "a".repeat(32),
   SBI_ENVIRONMENT: "LIVE",
   PAYMENTS_ENABLED: "true",
@@ -76,3 +76,14 @@ test.each([["BPHARM", "BPHARM_EXAMS"], ["B.Pharmacy", "BPHARM_EXAMS"], ["MPHARM"
       process.env = saved;
     }
   });
+
+test("encryption key is read from SBI_ENCRYPTION_KEY only", () => {
+  expect(hostedFormKey({ SBI_ENCRYPTION_KEY: " mek-value-0123456789 " })).toBe("mek-value-0123456789");
+  expect(hostedFormKey({ SBI_MERCHANT_KEY: "x", SBI_ENCRYPTION_KEY_BASE64: "old-name-0123456789" })).toBe("");
+});
+
+test("refuses to start without a usable SBI_ENCRYPTION_KEY", () => {
+  expect(() => validateProductionConfig(valid())).not.toThrow();
+  expect(() => validateProductionConfig({ ...valid(), SBI_ENCRYPTION_KEY: "" })).toThrow("SBI_ENCRYPTION_KEY");
+  expect(() => validateProductionConfig({ ...valid(), SBI_ENCRYPTION_KEY: "short" })).toThrow("at least 16");
+});
