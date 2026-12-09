@@ -85,7 +85,7 @@ frontend/
   src/api/paymentApi.js     Calls /initiate and checks the SBI redirect before auto-posting
   src/pages/forms/          One form per fee category
   src/pages/                Portal, receipt and policy pages
-docs/                       Audit reports (latest: docs/SECURITY_AUDIT_2026-12.md) and bank reference material
+docs/                       Bank reference material and notices (internal audits live in docs/private/ on the server, never in git)
 ```
 
 ## Payment Flow
@@ -102,11 +102,12 @@ docs/                       Audit reports (latest: docs/SECURITY_AUDIT_2026-12.m
 - Tests: `cd backend && npm test`. `tests/sbiEncryption.test.js` proves byte-for-byte parity with the bank's encryption sample.
 
 ## Deployment
-This project uses GitHub Actions for continuous deployment. Any code pushed to the `main` branch will automatically be deployed to the production server at `<server-ip>`.
+This project uses GitHub Actions for continuous deployment. Any code pushed to the `main` branch will automatically be deployed to the production server (its address is the `DEPLOY_HOST` secret).
 
 ### GitHub Secrets Required
 To enable the auto-deployment, ensure the following secret is configured in your GitHub repository settings (`Settings > Secrets and variables > Actions`):
-- `SSH_PRIVATE_KEY`: The SSH private key for `root` access to the production server.
+- `DEPLOY_HOST`: the production server address.
+- `SSH_PRIVATE_KEY`: the SSH private key of the deploy user.
 
 ## Contact
 For issues, please contact the JNTU-GV DMC department.

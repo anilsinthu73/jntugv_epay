@@ -48,7 +48,7 @@ test.each(["HOSTEL_FEE", "AFFILIATION", "OTHER_FEE"])(
 
 test("examination account uses the approved SBI unique identifier and ignores client settlement overrides", () => {
   const previous = process.env.SBI_SETTLEMENT_EXAMS;
-  process.env.SBI_SETTLEMENT_EXAMS = "<settlement-code>";
+  process.env.SBI_SETTLEMENT_EXAMS = "1234567890";
   try {
     expect(
       feeInstruction({
@@ -57,7 +57,7 @@ test("examination account uses the approved SBI unique identifier and ignores cl
         amount: "250.00",
         multiAccountInstructionDtls: "250.00|INR|untrusted",
       }),
-    ).toBe("250.00|INR|<settlement-code>");
+    ).toBe("250.00|INR|1234567890");
   } finally {
     if (previous === undefined) delete process.env.SBI_SETTLEMENT_EXAMS;
     else process.env.SBI_SETTLEMENT_EXAMS = previous;

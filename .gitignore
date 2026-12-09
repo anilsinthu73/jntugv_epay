@@ -118,3 +118,6 @@ frontend/vite.config.mjs.timestamp-*.mjs
 
 # Local tunnelling binary
 ngrok.exe
+
+# Internal security/architecture audits: kept on the server only, never in the public repo.
+docs/private/
