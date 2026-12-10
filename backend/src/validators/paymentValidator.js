@@ -1,104 +1,144 @@
 const { z } = require("zod");
+const CATALOG = require("../config/programmes.json");
+
+const ROMAN = ["I", "II", "III", "IV", "V", "VI"];
+const PROGRAMMES = CATALOG.programmes;
+const CERT_COURSES = CATALOG.certificateCourses;
+const DEGREE_DOCUMENTS = CATALOG.degreeDocuments;
+// Batch / academic year like "2026-27": the second part must be the next year.
+const isAcademicYear = v => {
+    const m = /^(20\d{2})-(\d{2})$/.exec(v || "");
+    return Boolean(m) && (Number(m[1]) + 1) % 100 === Number(m[2]);
+};
+// Words that forms used to send when a value was unknown; never store them as data.
+const PLACEHOLDER = /^(unknown|n\/?a|null|undefined|-+)$/i;
+
+// Certificate fee schedule (authoritative). Degree certificates are applied for on the examination
+// portal (exams.jntugv.edu.in), which must send exactly these amounts; see docs/partner-integration.md.
+// Confirm amounts with the Examination branch / Finance.
+const CERTIFICATE_FEES = Object.freeze({
+    OD_Post_Conv: 1500,
+    OD_Pre_Conv: 3500,
+    PC: 250,
+    CMM: 250,
+    MIGRATION: 600,
+    TRANSCRIPTS: 1000,
+});
+
+// Optional text field capped at its database column size (see src/models).
+const text = (max) => z.string().trim().max(max).optional();
 
 const PaymentInitiateSchema = z.object({
     // Required Base Fields for Payment ID creation
-    student_roll: z.string().min(1, "Student Roll Number is required"),
-    student_name: z.string().min(1, "Student Name is required"),
-    amount: z.preprocess(
-        (a) => parseFloat(a),
-        z.number().positive("Amount must be positive")
-    ),
+    student_roll: z.string().trim().min(1, "Student Roll Number is required").max(50),
+    student_name: z.string().trim().min(1).max(100).regex(/^[^|\r\n]+$/, "Invalid character in name"),
+    amount: z.union([z.string(), z.number()]).transform(String)
+      .pipe(z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/, "Enter a valid INR amount"))
+      .transform(Number).pipe(z.number().positive()),
     payment_category: z.enum([
-        "UNIVERSITY_EXAMINATION",
+        // Examination fees are not collected through this portal.
         "PHD_FEE",
         "CERTIFICATE",
+        "PGCP_COURSE",
         "ADMISSION",
         "AFFILIATION",
-        "HOSTEL_FEE", // Assuming this exists based on logic context
+        "HOSTEL_FEE",
         "OTHER_FEE"
     ]),
-    payment_type: z.string().optional(), // Often synonymous with category or sub-category
+    payment_type: text(100),
 
-    // Optional but recommended
-    email: z.string().email().optional().or(z.literal("")),
+    email: z.string().trim().max(100).email().optional().or(z.literal("")),
     mobile: z.string().regex(/^[0-9]{10}$/).optional().or(z.literal("")),
 
-    // Contextual Fields (Depends on Payment Category)
-    father_name: z.string().optional(),
-    study_status: z.string().optional(),
-    year: z.string().optional(),
-    semester: z.string().optional(),
-    college_code: z.string().optional(),
-    college_name: z.string().optional(),
-    branch_code: z.string().optional(),
-    branch_name: z.string().optional(),
-    course: z.string().optional(),
-    roll_number: z.string().optional(),
+    // Contextual fields (depend on payment category); limits match the payments table
+    father_name: text(150),
+    study_status: text(100),
+    year: text(20),
+    semester: text(20),
+    college_code: text(50),
+    college_name: text(255),
+    branch_code: text(50),
+    branch_name: text(150),
+    course: text(100),
+    roll_number: text(50),
 
-    // Specific Fee Details
-    payment_subtype: z.string().optional(), // Used for exam_type, certificate_type, affiliation_type
-    remarks: z.string().optional(),
-    department: z.string().optional(),
-    fee_type: z.string().optional(),
-    approval_letter_ref: z.string().optional(),
-    admission_ref: z.string().optional(),
-    branch: z.string().optional(),
-    category: z.string().optional(),
-    gender: z.string().optional(),
-    dob: z.string().optional(),
-    aadhar: z.string().optional(),
-    address: z.string().optional(),
-    multiAccountInstructionDtls: z.string().optional(),
-    multiAccountInstructionDetails: z.string().optional(),
-    merchantId: z.string().optional(),
-    aggregatorId: z.string().optional(),
-    operatingMode: z.string().optional(),
-    merchantCountry: z.string().optional(),
-    merchantCurrency: z.string().optional(),
-    merchantCustomerId: z.string().optional(),
-    paymode: z.string().optional(),
-    accessMedium: z.string().optional(),
-    transactionSource: z.string().optional(),
-    successUrl: z.string().optional(),
-    failUrl: z.string().optional(),
+    // Category-specific details (fee detail tables)
+    payment_subtype: text(100), // certificate_type, affiliation_type, admission entry
+    remarks: text(255),
+    department: text(255),
+    fee_type: text(255),
+    approval_letter_ref: text(255),
+    admission_ref: text(255),
+    branch: text(255),
+    category: text(255),
+    gender: text(20),
+    dob: text(20),
+    aadhar: text(14),
+    address: text(1000),
+    // SBI gateway parameters (merchant ID, return URLs, split instructions, paymode, etc.)
+    // are deliberately not accepted from the browser: the server builds them from .env.
 }).superRefine((data, ctx) => {
-    // Add specific checks if necessary
-    if (data.payment_category === "UNIVERSITY_EXAMINATION" && !data.semester) {
-        ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: "Semester is required for University Examination",
-            path: ["semester"],
-        });
-    }
-    if (data.payment_category === "PHD_FEE" && !data.fee_type) {
-        ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: "Fee Type is required for PhD Fee",
-            path: ["fee_type"],
-        });
+    const issue = (path, message) => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
+
+    for (const field of ["college_code", "college_name", "branch_code", "branch_name", "course", "branch", "year", "semester"]) {
+        if (data[field] && PLACEHOLDER.test(data[field])) issue(field, `Enter a real ${field.replace("_", " ")} or leave it out`);
     }
 
-    const multiAccountStr = data.multiAccountInstructionDtls || data.multiAccountInstructionDetails;
-    if (multiAccountStr) {
-        const splitString = multiAccountStr.replace(/{AMOUNT}/g, String(data.amount));
-        const splits = splitString.split('||');
-        let sum = 0;
-        for (const split of splits) {
-            const parts = split.split('|');
-            if (parts.length > 0 && !isNaN(parts[0])) {
-                sum += parseFloat(parts[0]);
+    if (data.payment_category === "ADMISSION") {
+        const programme = PROGRAMMES[data.course];
+        if (!programme || data.course === "PHD") {
+            issue("course", "Select a valid programme for admission (Ph.D. admissions use the Ph.D. fee page)");
+        } else {
+            const entry = data.payment_subtype || "REGULAR";
+            if (entry === "LATERAL" && !programme.lateralEntryYear) {
+                issue("payment_subtype", `${programme.name} has no lateral entry`);
+            } else if (!["REGULAR", "LATERAL"].includes(entry)) {
+                issue("payment_subtype", "Select regular or lateral entry");
             }
-        }
-        
-        // Use a small epsilon for floating point comparison if necessary, but amounts should be exact
-        if (Math.abs(sum - data.amount) > 0.01) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                message: `Sum of split amounts (${sum}) does not match the total amount (${data.amount})`,
-                path: [data.multiAccountInstructionDtls ? "multiAccountInstructionDtls" : "multiAccountInstructionDetails"],
-            });
+            const expected = entry === "LATERAL" ? ROMAN[(programme.lateralEntryYear || 1) - 1] : "I";
+            if (data.year && data.year !== expected) issue("year", `Admission year for this entry must be ${expected}`);
         }
     }
+
+    if (data.payment_category === "CERTIFICATE") {
+        const doc = DEGREE_DOCUMENTS[data.payment_subtype];
+        if (!Object.hasOwn(CERTIFICATE_FEES, data.payment_subtype) || !doc) {
+            issue("payment_subtype", "Select a valid certificate type");
+        } else if (data.amount !== CERTIFICATE_FEES[data.payment_subtype]) {
+            issue("amount", "Certificate fee does not match the selected certificate");
+        }
+        if (!PROGRAMMES[data.course]) {
+            issue("course", "Select the programme you studied");
+        } else if (doc && doc.programmes !== "ALL" && !doc.programmes.includes(data.course)) {
+            issue("payment_subtype", `${doc.name} is not issued for ${PROGRAMMES[data.course].name}`);
+        }
+    }
+
+    if (data.payment_category === "PGCP_COURSE") {
+        if (!Object.hasOwn(CERT_COURSES, data.course)) issue("course", "Select a valid certificate course");
+        if (!isAcademicYear(data.year)) issue("year", "Select the batch, for example 2026-27");
+    }
+
+    if (data.payment_category === "PHD_FEE" && !data.fee_type) {
+        issue("fee_type", "Fee Type is required for PhD Fee");
+    }
+}).transform(data => {
+    // Store canonical values only.
+    const programme = PROGRAMMES[data.course];
+    if (data.payment_category === "ADMISSION" && programme) {
+        const entry = data.payment_subtype === "LATERAL" ? "LATERAL" : "REGULAR";
+        data.payment_subtype = entry;
+        data.year = entry === "LATERAL" ? ROMAN[programme.lateralEntryYear - 1] : "I";
+    }
+    return data;
 });
 
-module.exports = { PaymentInitiateSchema };
+// Extra fields a partner portal sends with a signed request (see utils/partnerAuth.js).
+const PartnerFieldsSchema = z.object({
+    // The partner's own application / order number, echoed back in the signed result.
+    partner_ref: z.string().trim().regex(/^[A-Za-z0-9._\/-]{1,64}$/, "partner_ref: 1-64 letters, digits or . _ / -"),
+    // Where to send the student after payment; must be HTTPS on the partner's registered origin.
+    return_url: z.string().trim().url().max(255),
+});
+
+module.exports = { PaymentInitiateSchema, PartnerFieldsSchema, CERTIFICATE_FEES, CATALOG, isAcademicYear };

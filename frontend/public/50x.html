@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#0b2239">
+  <title>Service temporarily unavailable | JNTU-GV e-Payment Portal</title>
+  <!-- Served by nginx when the portal itself is unreachable (error_page 502 503 504). No scripts, no external assets. -->
+  <style>
+    :root { --navy:#0b2239; --navy2:#12324f; --gold:#b8913f; --gold3:#e3c98c; --ivory:#f6f4ee; --ink:#14263a; --muted:#55687a; --line:#dfe3e6; --warn:#8a5a12; --warnbg:#fdf5e6; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:flex; flex-direction:column; background:var(--ivory); color:var(--ink);
+      font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif; }
+    .strip { background:#071a2c; color:#c9d6e2; font-size:.8rem; padding:.55rem 1rem; text-align:center; }
+    header { background:linear-gradient(180deg,var(--navy),var(--navy2)); border-bottom:3px solid var(--gold); color:#fff; }
+    .bar { max-width:72rem; margin:auto; display:flex; align-items:center; gap:.9rem; padding:.9rem 1rem; }
+    .bar img { width:52px; height:52px; border-radius:50%; background:#fff; padding:3px; box-shadow:0 0 0 2px var(--gold); }
+    .uni { font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif; font-weight:700; font-size:1.1rem; line-height:1.2; }
+    .portal { color:var(--gold3); font-size:.72rem; font-weight:700; letter-spacing:.14em; text-transform:uppercase; }
+    main { flex:1; display:grid; place-items:center; padding:2rem 1rem; }
+    .card { width:100%; max-width:38rem; background:#fff; border:1px solid var(--line); border-radius:1.1rem; overflow:hidden;
+      box-shadow:0 10px 30px rgba(11,34,57,.08); text-align:center; }
+    .band { height:6px; background:var(--warn); }
+    .body { padding:2.5rem 2rem; }
+    .ico { width:72px; height:72px; margin:0 auto 1.2rem; border-radius:50%; display:grid; place-items:center; background:var(--warnbg); color:var(--warn); }
+    .code { color:var(--warn); font-size:.78rem; font-weight:800; letter-spacing:.16em; text-transform:uppercase; margin:0 0 .5rem; }
+    h1 { margin:0; color:var(--navy); font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif; font-size:clamp(1.5rem,4vw,2.1rem); line-height:1.2; }
+    p { color:var(--muted); }
+    .btn { display:inline-block; margin-top:1rem; padding:.75rem 1.4rem; border-radius:.45rem; background:var(--navy2); color:#fff; font-weight:700; text-decoration:none; }
+    .btn:hover { background:#1b4569; }
+    .meta { margin-top:1.75rem; padding-top:1rem; border-top:1px solid var(--line); font-size:.85rem; }
+    footer { background:#071a2c; color:#8fa3b6; font-size:.8rem; text-align:center; padding:1rem; }
+    footer strong { color:#dbe5ee; font-weight:600; }
+    @media (max-width:40rem) { .uni { font-size:.95rem; } }
+  </style>
+</head>
+<body>
+  <div class="strip">Official fee payment portal of JNTU-GV · Payments secured by SBI ePay</div>
+  <header>
+    <div class="bar">
+      <img src="/jntugv-logo.png" alt="" width="52" height="52">
+      <div>
+        <div class="uni">Jawaharlal Nehru Technological University Gurajada, Vizianagaram</div>
+        <div class="portal">e-Payment Portal</div>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="card" role="alert">
+      <div class="band"></div>
+      <div class="body">
+        <div class="ico" aria-hidden="true">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4"/></svg>
+        </div>
+        <p class="code">Service temporarily unavailable</p>
+        <h1>The e-Payment Portal will be back shortly</h1>
+        <p>The portal is temporarily unreachable, for example during an update. No payment can be started right now, so you will not be charged.</p>
+        <a class="btn" href="/">Try again</a>
+        <p class="meta">If you were returned here after paying on SBI ePay, <strong>do not pay again</strong>. Check your transaction history once the portal is back, or write to support@jntugv.edu.in with the date, amount and bank reference.</p>
+      </div>
+    </div>
+  </main>
+  <footer>© JNTU-GV · Designed, developed and maintained by <strong>Software Development Cell, JNTU-GV</strong></footer>
+</body>
+</html>

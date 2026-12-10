@@ -1,18 +1,11 @@
+const { livePaymentsEnabled } = require("../config/production");
+const services = require("../config/services");
+const logger = require("../utils/logger");
+
 exports.getAnnouncement = (req, res) => {
-  res.json({
-    title: "Important Notice Regarding the Use of pay.jntugv.edu.in for University Payments",
-    message: `It is hereby informed to all students, applicants, staff and other stakeholders that pay.jntugv.edu.in is currently under development and testing.
-
-The said portal was provided as a live environment solely for the purpose of bank verification and technical integration. It is not authorized or approved for making any official payments to Jawaharlal Nehru Technological University – Gurajada Vizianagaram (JNTU-GV) at this stage.
-
-Accordingly, all concerned are strictly advised:
-
-DO NOT MAKE ANY OFFICIAL PAYMENT TO JNTU-GV THROUGH pay.jntugv.edu.in
-
-The University will communicate the authorized payment portal(s) through official channels once the payment system has been fully tested, verified and officially launched.
-
-All stakeholders are requested to take note of this notice and exercise due caution. Any transaction made through the above-mentioned portal during its development/testing stage shall be at the user's own risk, and the portal should not be treated as an authorized University payment gateway until further official notification.`
-  });
+  res.json({ title: "University fee payments", message: livePaymentsEnabled()
+    ? "Select the service listed on your University fee notice. Keep your payment reference for future enquiries."
+    : "Payments are temporarily unavailable. Please try again later." });
 };
 
 exports.healthCheck = (req, res) => {
@@ -20,13 +13,15 @@ exports.healthCheck = (req, res) => {
 };
 
 exports.getConfig = (req, res) => {
-  res.json({ maintenanceMode: false });
+  const enabled = livePaymentsEnabled();
+  res.json({ maintenanceMode: !enabled, paymentsEnabled: enabled });
 };
 
 exports.getMaintenanceStatus = (req, res) => {
+  const enabled = livePaymentsEnabled();
   res.json({
-    active: false,
-    message: "No scheduled maintenance"
+    active: !enabled,
+    message: enabled ? "No scheduled maintenance" : "Payments are temporarily unavailable"
   });
 };
 
@@ -34,11 +29,35 @@ exports.getLiveNotification = (req, res) => {
   res.json({ message: null });
 };
 
-exports.fullHealthStatus = (req, res) => {
-  res.json({
-    nginx: "OK",
-    backend: "OK",
-    mysql: "OK",
-    payments: "OK"
-  });
+exports.fullHealthStatus = async (req, res) => {
+  try {
+    await require("../models").sequelize.authenticate();
+    res.json({ backend: "OK", mysql: "OK", payments: livePaymentsEnabled() ? "ENABLED" : "DISABLED" });
+  } catch {
+    res.status(503).json({ backend: "OK", mysql: "UNAVAILABLE", payments: "UNAVAILABLE" });
+  }
+};
+
+// Which public payment services this browser may use (all of them in preview mode).
+exports.getServices = (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ open: services.openServices(req), preview: services.hasPreview(req), previewHours: services.PREVIEW_HOURS });
+};
+
+// Testers enter the preview key on /preview to open the closed services in their own browser.
+exports.startPreview = (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!services.checkPreviewKey(req.body && req.body.key)) {
+    logger.warn("preview.rejected");
+    return res.status(403).json({ error: "Invalid preview key.", code: "PREVIEW_FORBIDDEN" });
+  }
+  services.issuePreview(res);
+  logger.info("preview.started");
+  return res.json({ preview: true, open: services.PUBLIC_CATEGORIES });
+};
+
+exports.endPreview = (req, res) => {
+  res.set("Cache-Control", "no-store");
+  services.clearPreview(res);
+  return res.json({ preview: false, open: services.publicServices() });
 };

@@ -1,21 +1,15 @@
 import React from "react";
 
-export function Button({ children, className = "", loading, ...props }) {
+// Primary action button. Pass variant="outline" for a secondary action; block is the default for forms.
+export function Button({ children, className = "", loading, loadingText = "Processing…", variant = "primary", block = true, ...props }) {
   return (
     <button
       {...props}
       disabled={loading || props.disabled}
-      className={`
-        min-h-11 w-full rounded-lg px-4 py-2.5
-        bg-blue-600 text-white font-semibold text-sm
-        shadow-sm
-        hover:bg-blue-700 
-        disabled:cursor-not-allowed disabled:bg-slate-600
-        motion-safe:transition-colors
-        ${className}
-      `}
+      aria-busy={loading || undefined}
+      className={`btn btn-${variant}${block ? " btn-block" : ""} ${className}`.trim()}
     >
-      {loading ? "Processing..." : children}
+      {loading ? loadingText : children}
     </button>
   );
 }

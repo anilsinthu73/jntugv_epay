@@ -1,11 +1,17 @@
+import { PageHero } from "../../components/PageHero";
+import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
 import { initiatePayment } from "../../api/paymentApi";
+import { useApiErrorHandler } from "../../api/apiErrors";
 
 export function AffiliationForm() {
+  const handleApiError = useApiErrorHandler();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");
   const [collegeName, setCollegeName] = useState("");
   const [email, setEmail] = useState("");
@@ -29,13 +35,10 @@ export function AffiliationForm() {
   async function submit(e) {
     e.preventDefault();
 
-    if (!code || code.length < 2) {
-      return alert("Please enter a valid college code (Min 2 chars).");
-    }
-
-    if (!collegeName.trim()) {
-      return alert("College name is required.");
-    }
+    if (busy) return;
+    setError("");
+    if (!code || code.length < 2) return setError("Enter a valid college code (at least 2 characters).");
+    if (!collegeName.trim()) return setError("College name is required.");
 
     const payload = {
       student_roll: code,
@@ -49,23 +52,24 @@ export function AffiliationForm() {
       remarks: `Affiliation Fee - ${collegeName} (${code})`,
     };
 
-    const res = await initiatePayment(payload);
-    setPaymentData(res);
+    setBusy(true);
+    try {
+      setPaymentData(await initiatePayment(payload));
+    } catch (err) {
+      setError(handleApiError(err));
+      setBusy(false);
+    }
   }
 
   return (
-    <div className="max-w-2xl mx-auto mt-6">
+    <div className="form-page">
+      <PageHero eyebrow="JNTU-GV · Affiliation" title="College affiliation fees" steps>
+        For colleges affiliated with JNTU-GV: pay annual affiliation and inspection fees as notified by the University.
+      </PageHero>
 
-      {/* PAGE TITLE */}
-      <h2 className="text-2xl font-semibold text-gray-900 mb-3">
-        College Affiliation Fee Payment
-      </h2>
-      <p className="text-gray-600 text-sm mb-6">
-        Colleges affiliated with <strong>JNTU-GV</strong> can pay annual affiliation fees securely through this portal.
-      </p>
-
-      {/* FORM CARD */}
-      <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+      <div className="form-card">
+        <h2>College details</h2>
+        <p className="form-note">Use the college code and name exactly as registered with the University.</p>
 
         <form onSubmit={submit}>
 
@@ -126,10 +130,10 @@ export function AffiliationForm() {
             required
           />
 
+          <PaySummary amount={amount} rows={[["College", collegeName], ["College code", code]]} />
+          {error && <p role="alert" className="form-error">{error}</p>}
           <PaymentPolicyConsent />
-          <Button type="submit" className="mt-3">
-            Proceed to Payment
-          </Button>
+          <Button type="submit" disabled={busy}>{busy ? "Starting secure payment…" : payLabel(amount)}</Button>
         </form>
       </div>
 

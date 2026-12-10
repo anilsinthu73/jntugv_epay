@@ -1,166 +1,154 @@
-// const { Transaction } = require('../models');
-// const { encryptPayload, decryptPayload } = require('../utils/crypto');
-// const { v4: uuidv4 } = require('uuid');
-// const axios = require('axios');
-
-// const SBI_PAYMENT_URL = process.env.SBI_PAYMENT_URL; // For testing points to /mock-bank/payment
-// const MERCHANT_ID = process.env.SBI_MERCHANT_ID || 'TEST_MERCHANT';
-// const APP_BASE = process.env.APP_BASE_URL || 'http://localhost:5173';
-
-// async function createPayment(body) {
-//   // create merchant txn id
-//   const merchantTxnId = `JNTU-${Date.now()}-${Math.floor(Math.random()*9999)}`;
-
-//   const tx = await Transaction.create({
-//     merchant_txn_id: merchantTxnId,
-//     student_roll: body.student_roll,
-//     student_name: body.student_name || '',
-//     amount: body.amount,
-//     currency: 'INR',
-//     status: 'INITIATED',
-//     raw_request: JSON.stringify(body)
-//   });
-
-//   const payload = {
-//     merchantId: MERCHANT_ID,
-//     merchantTxnId,
-//     amount: String(body.amount),
-//     currency: 'INR',
-//     returnUrl: `${APP_BASE}/payment/return`,
-//     callbackUrl: `${APP_BASE.replace(/^http:/,'http:').replace(/^https:/,'http:')}/api/pay/callback`, // will be consumed by bank (for mock, same server)
-//     customerDetail: {
-//       name: body.student_name || '',
-//       roll: body.student_roll,
-//       email: body.email || '',
-//       mobile: body.mobile || ''
-//     },
-//     txnDate: new Date().toISOString()
-//   };
-
-//   // For test: we will POST the payload directly to SBI_PAYMENT_URL (mock) as form data
-//   // If encryption required, use encryptPayload() — bank docs decide.
-//   let encRequest = null;
-//   try {
-//     encRequest = encryptPayload(payload);
-//   } catch (e) {
-//     // If keys not configured, fallback to JSON string so mock can still work
-//     encRequest = JSON.stringify(payload);
-//   }
-
-//   tx.raw_request = encRequest;
-//   await tx.save();
-
-//   // Return the action and fields to auto-post from frontend
-//   return {
-//     action: SBI_PAYMENT_URL,
-//     fields: {
-//       merchantId: MERCHANT_ID,
-//       encRequest,
-//       amount: String(body.amount),
-//       returnUrl: payload.returnUrl,
-//       callbackUrl: payload.callbackUrl
-//     }
-//   };
-// }
-
-// async function clientReturn(req, res) {
-//   // Browser return: show a friendly page or JSON
-//   // Browser return is not authoritative; server callback is authoritative
-//   return res.json({ message: 'Browser returned. Please wait for confirmation from bank (server callback).' , body: req.body || req.query });
-// }
-
-// async function serverCallback(req, res) {
-//   // Bank server -> server callback (JSON). For test the mock bank sends plain JSON.
-//   try {
-//     const payload = req.body;
-//     // payload may be encrypted string in production; handle decryption if needed
-//     // Example: if payload.encResponse exists -> decrypt
-//     let parsed = payload;
-//     if (payload.encResponse) {
-//       try {
-//         const dec = decryptPayload(payload.encResponse);
-//         parsed = JSON.parse(dec);
-//       } catch (err) {
-//         console.warn('decrypt failed', err.message);
-//       }
-//     }
-
-//     const merchantTxnId = parsed.merchantTxnId || parsed.orderId || parsed.merchant_txn_id;
-//     const bankTxnId = parsed.bankTxnId || parsed.txnId || parsed.transactionId;
-//     const status = (parsed.status || parsed.txnStatus || '').toUpperCase();
-
-//     const tx = await Transaction.findOne({ where: { merchant_txn_id: merchantTxnId }});
-//     if (!tx) {
-//       console.warn('Transaction not found for merchantTxnId', merchantTxnId);
-//       // respond 200 so bank doesn't retry too often
-//       return res.status(200).send('OK');
-//     }
-
-//     if (tx.status === 'SUCCESS') {
-//       return res.status(200).send('OK');
-//     }
-
-//     if (status.includes('SUCCESS') || String(parsed.responseCode) === '0') {
-//       tx.status = 'SUCCESS';
-//       tx.bank_txn_id = bankTxnId || parsed.bankTxnId || parsed.transactionId;
-//       tx.raw_response = JSON.stringify(parsed);
-//       tx.settled_at = new Date();
-//     } else {
-//       tx.status = 'FAILED';
-//       tx.bank_txn_id = bankTxnId;
-//       tx.raw_response = JSON.stringify(parsed);
-//     }
-//     await tx.save();
-
-//     return res.status(200).send('OK');
-//   } catch (err) {
-//     console.error('callback processing error', err);
-//     return res.status(500).send('ERROR');
-//   }
-// }
-
-// module.exports = { createPayment, clientReturn, serverCallback };
-
-
 const paymentService = require("../services/paymentService");
+const { issueReceipt, canReadReceipt } = require("../utils/receiptAccess");
+const logger = require("../utils/logger");
 
-const { PaymentInitiateSchema } = require("../validators/paymentValidator");
+const { PaymentInitiateSchema, PartnerFieldsSchema } = require("../validators/paymentValidator");
+const { verifyPartnerRequest, allowedReturnUrl, signedResultUrl, partnerConfig, PARTNER_ONLY_CATEGORIES } = require("../utils/partnerAuth");
+const { issueCheckoutToken, readCheckoutToken } = require("../utils/checkoutToken");
+const { openServices } = require("../config/services");
+
+function bankReference(gatewayResponse) {
+  try {
+    const value = JSON.parse(gatewayResponse || "{}").bankReferenceNumber;
+    return value && value !== "NA" ? String(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+const apiError = (res, status, code, error, extra = {}) => res.status(status).json({ error, code, ...extra });
 
 exports.initiatePayment = async (req, res) => {
+  // Signed server-to-server request from a partner portal (e.g. exams.jntugv.edu.in).
+  if (req.get("X-Partner-Id")) return initiatePartnerPayment(req, res);
   try {
     const validatedData = PaymentInitiateSchema.parse(req.body);
+    if (PARTNER_ONLY_CATEGORIES.includes(validatedData.payment_category)) {
+      return apiError(res, 403, "PARTNER_ONLY", "This fee is paid through its own University portal, not this form.");
+    }
+    if (!openServices(req).includes(validatedData.payment_category)) {
+      return apiError(res, 503, "SERVICE_DISABLED", "This payment service is not open yet.");
+    }
     const data = await paymentService.initiate(validatedData);
+    issueReceipt(res, data.merchantTxnId);
+    logger.info("payment.gateway_redirect.prepared");
     res.json(data);
   } catch (err) {
     if (err.name === 'ZodError') {
-      return res.status(400).json({ error: "Validation Error", details: err.errors });
+      return res.status(400).json({ error: "Validation Error", code: "VALIDATION_ERROR", details: err.issues });
     }
-    console.error("Initiate Payment Error", err);
-    res.status(500).json({ error: "Failed to initiate payment" });
+    logger.error("payment.initiation.failed", { errorName: err.name, errorCode: err.code });
+    if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return res.status(503).json({ error: err.message, code: "FEE_SETTLEMENT_UNAVAILABLE" });
+    res.status(500).json({ error: "Failed to initiate payment", code: "INITIATION_FAILED" });
   }
 };
 
-exports.initiatePaymentView = async (req, res) => {
+async function initiatePartnerPayment(req, res) {
+  let partner;
   try {
-    // Treat GET params as the payload
-    const validatedData = PaymentInitiateSchema.parse(req.query);
-    const data = await paymentService.initiate(validatedData);
-    res.json(data);
+    partner = verifyPartnerRequest(req);
   } catch (err) {
-    if (err.name === 'ZodError') {
-      return res.status(400).json({ error: "Validation Error", details: err.errors });
+    logger.warn("partner.auth.rejected", { errorCode: err.code });
+    return apiError(res, err.status || 401, err.code || "PARTNER_UNAUTHORIZED", "Partner request rejected.");
+  }
+  try {
+    const data = PaymentInitiateSchema.parse(req.body);
+    const extra = PartnerFieldsSchema.parse(req.body);
+    if (!partner.categories.includes(data.payment_category)) {
+      return apiError(res, 403, "PARTNER_CATEGORY", "This partner may not collect this fee category.");
     }
-    console.error("Initiate Payment (GET) Error", err);
-    res.status(500).json({ error: "Failed to initiate payment" });
+    const returnUrl = allowedReturnUrl(partner, extra.return_url);
+    if (!returnUrl) {
+      return apiError(res, 400, "VALIDATION_ERROR", "Validation Error", {
+        details: [{ code: "custom", message: `return_url must be HTTPS on ${partner.returnOrigin}`, path: ["return_url"] }],
+      });
+    }
+    const { merchantTxnId } = await paymentService.initiatePartner(data, { id: partner.id, ref: extra.partner_ref, returnUrl });
+    const { token, expiresAt } = issueCheckoutToken(merchantTxnId);
+    const base = (process.env.APP_BASE_URL || "").replace(/\/$/, "");
+    logger.info("partner.payment.created", { partner: partner.id });
+    return res.status(201).json({
+      merchantTxnId,
+      partner_ref: extra.partner_ref,
+      amount: Number(data.amount).toFixed(2),
+      checkout_url: `${base}/pay/${token}`,
+      expires_at: expiresAt,
+    });
+  } catch (err) {
+    if (err.name === "ZodError") return apiError(res, 400, "VALIDATION_ERROR", "Validation Error", { details: err.issues });
+    if (err.code === "ALREADY_PAID") return apiError(res, 409, "ALREADY_PAID", err.message, { merchantTxnId: err.merchantTxnId });
+    if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return apiError(res, 503, "FEE_SETTLEMENT_UNAVAILABLE", err.message);
+    logger.error("partner.payment.failed", { errorName: err.name, errorCode: err.code });
+    return apiError(res, 500, "INITIATION_FAILED", "Failed to initiate payment");
+  }
+}
+
+// Student's browser arrives from the partner portal with a checkout token: return the SBI form to post.
+exports.checkout = async (req, res) => {
+  const token = readCheckoutToken(req.params.token);
+  if (!token) return apiError(res, 404, "CHECKOUT_INVALID", "This payment link is not valid.");
+  try {
+    const order = await paymentService.checkout(token.merchantTxnId);
+    if (!order) return apiError(res, 404, "CHECKOUT_INVALID", "This payment link is not valid.");
+    issueReceipt(res, token.merchantTxnId);
+    if (token.expired && order.summary.status === "INITIATED") {
+      return apiError(res, 410, "CHECKOUT_EXPIRED", "This payment link has expired.", { summary: order.summary });
+    }
+    return res.json(order);
+  } catch (err) {
+    if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return apiError(res, 503, "FEE_SETTLEMENT_UNAVAILABLE", err.message);
+    logger.error("partner.checkout.failed", { errorName: err.name, errorCode: err.code });
+    return apiError(res, 500, "INITIATION_FAILED", "Failed to prepare the payment");
+  }
+};
+
+// Signed status check for a partner's own orders (bank-verified while still open).
+exports.partnerStatus = async (req, res) => {
+  let partner;
+  try {
+    partner = verifyPartnerRequest(req);
+  } catch (err) {
+    logger.warn("partner.auth.rejected", { errorCode: err.code });
+    return apiError(res, err.status || 401, err.code || "PARTNER_UNAUTHORIZED", "Partner request rejected.");
+  }
+  try {
+    const id = req.params.merchantTxnId;
+    let order = /^JNTUGV[a-z0-9]{1,64}$/i.test(id) ? await paymentService.getPartnerOrder(id) : null;
+    if (!order || order.partner_id !== partner.id) return apiError(res, 404, "ORDER_NOT_FOUND", "Order not found.");
+    if (["INITIATED", "PENDING"].includes(order.status)) {
+      await paymentService.verifyTransactionWithBank(id).catch(err =>
+        logger.warn("partner.status.bank_check_failed", { errorName: err.name, errorCode: err.code }));
+      order = await paymentService.getPartnerOrder(id);
+    }
+    return res.json({
+      merchantTxnId: order.merchantTxnId,
+      partner_ref: order.partner_ref,
+      status: order.status,
+      amount: Number(order.amount).toFixed(2),
+      // ATRN = SBI ePay transaction reference: verify the payment with this number.
+      atrn: order.bankTxnId || null,
+      // The payer's bank's own reference (e.g. UPI/NEFT number); informational, not a verification number.
+      bank_reference: bankReference(order.gateway_response),
+      payment_mode: order.payment_mode || null,
+      updated_at: order.updatedAt,
+    });
+  } catch (err) {
+    logger.error("partner.status.failed", { errorName: err.name, errorCode: err.code });
+    return apiError(res, 500, "STATUS_UNAVAILABLE", "Unable to fetch status");
   }
 };
 
 exports.callbackHandler = async (req, res) => {
   try {
-    await paymentService.callback(req.body);
+    const payment = await paymentService.callback(req.body);
+    if (payment) {
+      logger.info("payment.callback.verified", { status: payment.status });
+    } else {
+      logger.warn("payment.callback.unmatched");
+    }
     res.json({ status: "OK" });
   } catch (err) {
-    console.error("Callback Error", err);
+    logger.error("payment.callback.failed", { errorName: err.name, errorCode: err.code });
     res.status(500).json({ error: "Callback failed" });
   }
 };
@@ -168,159 +156,44 @@ exports.callbackHandler = async (req, res) => {
 exports.getPaymentStatus = async (req, res) => {
   try {
     const merchantTxnId = req.params.merchantTxnId;
-    const status = await paymentService.getStatus(merchantTxnId);
+    if (!canReadReceipt(req, merchantTxnId)) return res.status(403).json({ error: "Receipt access denied.", code: "RECEIPT_FORBIDDEN" });
+    const status = await paymentService.getReceipt(merchantTxnId);
+    if (!status) return res.status(404).json({ error: "Order not found.", code: "ORDER_NOT_FOUND" });
     res.json(status);
   } catch (err) {
-    res.status(500).json({ error: "Unable to fetch status" });
+    logger.error("payment.status.read.failed", { errorName: err.name, errorCode: err.code });
+    res.status(500).json({ error: "Unable to fetch status", code: "STATUS_UNAVAILABLE" });
   }
 };
 
-exports.getPaymentHistory = async (req, res) => {
-  try {
-    const roll = req.params.studentRoll;
-    const history = await paymentService.getHistory(roll);
-    res.json(history);
-  } catch (err) {
-    res.status(500).json({ error: "Unable to fetch history" });
-  }
-};
-
-exports.verifyWithBank = async (req, res) => {
-  try {
-    const merchantTxnId = req.params.merchantTxnId;
-    const result = await paymentService.verifyTransactionWithBank(merchantTxnId);
-    res.json(result);
-  } catch (err) {
-    console.error("verifyWithBank Error", err);
-    res.status(500).json({ error: "Failed to verify transaction with bank" });
-  }
-};
-
-const { decryptData, encryptData } = require("../utils/secureUrl");
-
-exports.decryptPaymentData = async (req, res) => {
-  try {
-    const { data } = req.body;
-    if (!data) return res.status(400).json({ error: "Missing data" });
-    const decrypted = decryptData(data);
-    res.json(decrypted);
-  } catch (err) {
-    console.error("Decryption Error", err);
-    res.status(400).json({ error: "Invalid data" });
-  }
-};
-
-function cleanUrl(url) {
-  return url ? String(url).replace(/\/$/, "") : "";
-}
-
-function isLocalUrl(url) {
-  return /\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(String(url || ""));
-}
-
-function getFrontendBaseUrl(req) {
-  const configuredAppBase = cleanUrl(process.env.APP_BASE_URL);
-  if (configuredAppBase && !(process.env.NODE_ENV === "production" && isLocalUrl(configuredAppBase))) {
-    return configuredAppBase;
-  }
-
-  const configuredApiBase = cleanUrl(process.env.API_URL);
-  if (configuredApiBase && !(process.env.NODE_ENV === "production" && isLocalUrl(configuredApiBase))) {
-    try {
-      const apiUrl = new URL(configuredApiBase);
-      return `${apiUrl.protocol}//${apiUrl.host}`;
-    } catch {
-      return configuredApiBase.replace(/\/api$/i, "");
-    }
-  }
-
-  const protocol = req.secure || req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
-  return `${protocol}://${req.get("host")}`;
-}
 
 exports.clientReturnHandler = async (req, res) => {
-  const frontendBase = getFrontendBaseUrl(req);
+  const base = (process.env.APP_BASE_URL || "").replace(/\/$/, "");
   try {
-    const returnPayload = { ...(req.query || {}), ...(req.body || {}) };
-    const encryptedFinalResponse =
-      returnPayload.encryptedPaymentFinalResponse ||
-      returnPayload.EncryptedData ||
-      returnPayload.encryptedData ||
-      returnPayload.encData ||
-      returnPayload.EncData ||
-      returnPayload.encryptedResponse;
-    const plainFinalResponse =
-      returnPayload.Response ||
-      returnPayload.response ||
-      returnPayload.paymentResponse ||
-      returnPayload.PaymentResponse;
-
-    if (encryptedFinalResponse || plainFinalResponse) {
-      const decodedPayload = encryptedFinalResponse
-        ? await paymentService.decodeReturnPayload(encryptedFinalResponse)
-        : await paymentService.parseReturnPayload(plainFinalResponse);
-      if (decodedPayload && decodedPayload.orderInfo) {
-        const { orderStatus, orderRefNumber, orderAmount } = decodedPayload.orderInfo;
-        const paymentInfoAmount = decodedPayload.paymentInfo ? decodedPayload.paymentInfo.orderAmount : "N/A";
-        const parsed = decodedPayload.parsed || {};
-
-        const payloadData = {
-          merchantTxnId: orderRefNumber,
-          amount: orderAmount || paymentInfoAmount || "N/A",
-          status: (orderStatus || "").toUpperCase(),
-          bankTxnId: decodedPayload.paymentInfo ? decodedPayload.paymentInfo.paymentRefNumber : "N/A",
-          merchantId: parsed.merchantId,
-          atrn: parsed.atrn,
-          sbiePayRefId: parsed.sbiePayRefId,
-          currency: parsed.currency,
-          payMode: parsed.payMode,
-          customerName: parsed.customerName,
-          statusDescription: parsed.statusDescription,
-          bankCode: parsed.bankCode,
-          bankReferenceNumber: parsed.bankReferenceNumber,
-          transactionDate: parsed.transactionDate,
-          country: parsed.country,
-          responseCode: parsed.responseCode,
-          totalFeeGst: parsed.totalFeeGst,
-          rawResponse: decodedPayload.rawDecrypted
-        };
-
-        const encrypted = encryptData(payloadData);
-
-        // Force local DB update just in case callback is delayed
-        await paymentService.callback(payloadData);
-
-        await paymentService.verifyTransactionWithBank(payloadData.merchantTxnId);
-
-        if (payloadData.status === "SUCCESS" || payloadData.status === "PAID") {
-          return res.redirect(`${frontendBase}/payment/success?data=${encrypted}`);
-        } else {
-          return res.redirect(`${frontendBase}/payment/failure?data=${encrypted}`);
-        }
-      }
+    const result = await paymentService.callback({ ...req.query, ...req.body });
+    if (!result) return res.redirect(303, base + "/payment/error");
+    const page = result.status === "SUCCESS"
+      ? "success"
+      : result.status === "FAILED"
+        ? "failure"
+        : "return";
+    logger.info("payment.return.verified", { status: result.status, page });
+    // Orders started by a partner portal go back to that portal with a signed result.
+    const order = await paymentService.getPartnerOrder(result.merchantTxnId);
+    const partner = order?.partner_id && partnerConfig(order.partner_id);
+    const back = partner && allowedReturnUrl(partner, order.partner_return_url);
+    if (back) {
+      return res.redirect(303, signedResultUrl(partner, back, {
+        merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
+        status: order.status, amount: order.amount, atrn: order.bankTxnId,
+      }));
     }
-
-    const encrypted = encryptData(returnPayload);
-    const statusStr = (returnPayload.status || "").toUpperCase();
-    const isFailed = statusStr === "FAIL" || statusStr === "FAILED";
-
-    // Force local DB update for mock bank flow
-    if (returnPayload.merchantTxnId) {
-      await paymentService.callback({
-        merchantTxnId: returnPayload.merchantTxnId,
-        status: isFailed ? "FAILED" : "SUCCESS",
-        bankTxnId: returnPayload.bankTxnId || Math.floor(Math.random() * 10000000).toString()
-      });
-      await paymentService.verifyTransactionWithBank(returnPayload.merchantTxnId);
-    }
-
-    if (isFailed) {
-      res.redirect(`${frontendBase}/payment/failure?data=${encrypted}`);
-    } else {
-      res.redirect(`${frontendBase}/payment/success?data=${encrypted}`);
-    }
+    return res.redirect(303, `${base}/payment/${page}?merchantTxnId=${encodeURIComponent(result.merchantTxnId)}`);
   } catch (err) {
-    console.error("Client Return Error", err);
-    res.redirect(`${frontendBase}/payment/failure?data=${encodeURIComponent(encryptData(req.query))}`);
+    logger.warn("payment.return.verification.failed", {
+      errorName: err.name,
+      errorCode: err.code,
+    });
+    return res.redirect(303, base + "/payment/error");
   }
 };

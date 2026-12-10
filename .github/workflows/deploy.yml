@@ -13,10 +13,11 @@ jobs:
       - name: Deploy to Server
         uses: appleboy/ssh-action@v1.0.3
         with:
-          host: <server-ip>
+          host: ${{ secrets.DEPLOY_HOST }}
           username: root
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
+            set -eu
             cd /home/jntugv-pay/htdocs/pay.jntugv.edu.in/jntugv_epay
             
             # Check if repo exists, clone if not

@@ -1,46 +1,13 @@
 const db = require("../models");
+const { feeInstruction } = require("../utils/feeSettlement");
+const { hostedFormKey } = require("../config/production");
 const Payment = db.Payment;
-const { SBIEPayClient } = require("epay_nodejs_sdk");
-const AES256 = require("../utils/encryptor");
-const fs = require("fs/promises");
-const path = require("path");
-const aes = new AES256();
+const SBIChecksum = require("../utils/encryptor");
+const { randomBytes } = require("crypto");
+const logger = require("../utils/logger");
+const { logEncrypt, logDecrypt } = require("../utils/sbiCryptoLog");
+const aes = new SBIChecksum();
 
-function getSbiEnvironment() {
-  return String(process.env.SBI_ENVIRONMENT || "SANDBOX").toUpperCase() === "LIVE"
-    ? "LIVE"
-    : "SANDBOX";
-}
-
-const verificationLogPath = path.resolve(__dirname, "../../sbiepay-integration-verification-log.txt");
-
-const nowIst = () => new Date().toLocaleString("en-IN", {
-  timeZone: "Asia/Kolkata",
-  hour12: false
-});
-
-const toLogText = (value) => {
-  if (value === undefined || value === null || value === "") return "N/A";
-  if (typeof value === "string") return value;
-  return JSON.stringify(value, null, 2);
-};
-
-async function appendVerificationLog(title, lines) {
-  const body = [
-    "",
-    "===============================================================================",
-    `LIVE LOG - ${title}`,
-    "===============================================================================",
-    `Timestamp: ${nowIst()} IST`,
-    ...lines.map(([label, value]) => `${label}: ${toLogText(value)}`)
-  ].join("\n");
-
-  try {
-    await fs.appendFile(verificationLogPath, `${body}\n`, "utf8");
-  } catch (error) {
-    console.warn("Unable to write SBIePay verification log:", error.message);
-  }
-}
 
 const successStatuses = new Set(["SUCCESS", "PAID"]);
 const failedStatuses = new Set(["FAIL", "FAILED", "ABORT", "ABORTED"]);
@@ -70,10 +37,53 @@ function parseFeeGst(totalFeeGst) {
   };
 }
 
+function deriveSbiReturnUrl(returnUrl, outcome) {
+  const url = new URL(returnUrl);
+  if (!url.pathname.endsWith("/return")) {
+    throw new Error("RETURN_URL must end with /return");
+  }
+  url.pathname = `${url.pathname.slice(0, -"/return".length)}/${outcome}`;
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
 function parseSbiBrowserResponse(decrypted) {
   const parts = String(decrypted || "").split("|");
   const statusCandidates = ["SUCCESS", "PAID", "FAIL", "FAILED", "PENDING", "ABORT", "ABORTED", "REFUNDED"];
   const statusIndex = parts.findIndex((part) => statusCandidates.includes(String(part || "").toUpperCase()));
+
+  if (
+    parts.length >= 16 &&
+    statusIndex === 2 &&
+    parts[4] === "INR" &&
+    /^JNTUGV[a-z0-9]{1,64}$/i.test(parts[6] || "")
+  ) {
+    return {
+      format: "DOUBLE_VERIFICATION",
+      // SBIePay packet: Merchant ID|ATRN|Status|Country|Currency|Other Details|
+      // Merchant Order No|Amount|Status Description|Bank Code|Bank Ref No|
+      // Transaction Date|Pay Mode|CIN|Merchant ID|Total Fee GST|Ref1..Ref10
+      merchantId: parts[0],
+      atrn: parts[1],
+      status: parts[2],
+      country: parts[3],
+      currency: parts[4],
+      customerName: parts[5],
+      merchantTxnId: parts[6],
+      amount: parts[7],
+      statusDescription: parts[8],
+      bankCode: parts[9],
+      bankReferenceNumber: parts[10],
+      transactionDate: parts[11],
+      payMode: parts[12],
+      cin: parts[13],
+      responseMerchantId: parts[14],
+      totalFeeGst: parts[15],
+      ...parseFeeGst(parts[15]),
+      rawParts: parts
+    };
+  }
 
   if (statusIndex === 2) {
     return {
@@ -156,21 +166,6 @@ function normalizeGatewayPayload(payload = {}) {
 async function buildReturnPayload(decrypted, encryptedPayload) {
   const parsed = parseSbiBrowserResponse(decrypted);
 
-  await appendVerificationLog("BROWSER RESPONSE", [
-    ["Encrypted Browser Response", encryptedPayload],
-    ["Decrypted Browser Response", decrypted],
-    ["Detected Response Format", parsed.format],
-    ["Transaction Status", parsed.status],
-    ["Merchant ID", parsed.merchantId],
-    ["Merchant Order Number", parsed.merchantTxnId],
-    ["SBIePay Reference ID / ATRN", parsed.sbiePayRefId || parsed.atrn],
-    ["Amount", parsed.amount],
-    ["Currency", parsed.currency],
-    ["Status Description", parsed.statusDescription],
-    ["Bank Code", parsed.bankCode],
-    ["Bank Reference Number", parsed.bankReferenceNumber],
-    ["Transaction Date", parsed.transactionDate]
-  ]);
 
   return {
     orderInfo: {
@@ -179,7 +174,8 @@ async function buildReturnPayload(decrypted, encryptedPayload) {
       orderAmount: parsed.amount
     },
     paymentInfo: {
-      paymentRefNumber: parsed.bankReferenceNumber || parsed.sbiePayRefId || parsed.atrn,
+      // ATRN (SBI ePay transaction reference) is the payment's verification number; the bank reference is the payer bank's own.
+      paymentRefNumber: parsed.atrn || parsed.sbiePayRefId || parsed.bankReferenceNumber,
       orderAmount: parsed.amount
     },
     parsed,
@@ -187,183 +183,192 @@ async function buildReturnPayload(decrypted, encryptedPayload) {
   };
 }
 
-exports.initiate = async (data) => {
+// SBI AggregatorHostedListener form for an order. Everything SBI needs (amount, return URLs, order no.,
+// paymode…) travels only inside the encrypted EncryptTrans string; the form carries just
+// EncryptTrans, MultiAccountInstructionDtls (unless SBI_SEND_MULTI_ACCOUNT=false) and merchIdVal.
+function buildGatewayForm(order) {
+  const merchantTxnId = order.merchantTxnId;
+  const amount = String(Number(order.amount));
+  const feeSplit = feeInstruction({ payment_category: order.payment_category, course: order.course, amount });
 
-  const merchantTxnId = "JNTUGV" + Date.now();
+  const merchantId = process.env.SBI_MERCHANT_ID;
+  const aggregatorId = process.env.SBI_AGGREGATOR_ID || "SBIEPAY";
+  const operatingMode = process.env.SBI_OPERATING_MODE || "DOM";
+  const merchantCountry = process.env.SBI_MERCHANT_COUNTRY || "IN";
+  const merchantCurrency = process.env.SBI_MERCHANT_CURRENCY || "INR";
+  const otherDetail = order.student_name || "NA";
 
-  /* Create Base Payment Record */
-  const payment = await Payment.create({
-    merchantTxnId,
-    student_roll: data.student_roll,
-    student_name: data.student_name,
-    father_name: data.father_name,
-    study_status: data.study_status,
-    email: data.email,
-    mobile: data.mobile,
-    year: data.year,
-    college_code: data.college_code,
-    college_name: data.college_name,
-    branch_code: data.branch_code,
-    branch_name: data.branch_name,
-    course: data.course,
-    roll_number: data.roll_number,
-    payment_type: data.payment_type,
-    payment_category: data.payment_category,
-    amount: data.amount,
-    status: "INITIATED"
-  });
+  // SBI sends encrypted browser responses to these URLs. Route through the backend
+  // first so we can decrypt, verify, and then redirect to the correct page.
+  const returnUrl = process.env.RETURN_URL;
+  const successUrl = deriveSbiReturnUrl(returnUrl, "success");
+  const failUrl = deriveSbiReturnUrl(returnUrl, "failure");
 
-  /* Create Specific Fee Details based on Category/Type */
-  if (data.payment_category === "UNIVERSITY_EXAMINATION") {
-    await db.ExamFeeDetail.create({
-      paymentId: payment.transaction_id,
-      semester: data.semester,
-      year: data.year,
-      exam_type: data.payment_subtype, // REGULAR, SUPPLEMENTARY etc
-      description: data.remarks
-    });
-  } else if (data.payment_category === "PHD_FEE") {
-    await db.PhdFeeDetail.create({
-      paymentId: payment.transaction_id,
-      department: data.department,
-      fee_type: data.fee_type, // TUITION, ADMISSION etc
-      description: data.remarks
-    });
-  } else if (data.payment_category === "CERTIFICATE") {
-    await db.CertificateFeeDetail.create({
-      paymentId: payment.transaction_id,
-      certificate_type: data.payment_subtype,
-      college_code: data.college_code,
-      college_name: data.college_name,
-      approval_letter_ref: data.approval_letter_ref,
-      description: data.remarks
-    });
-  } else if (data.payment_category === "ADMISSION") {
-    await db.AdmissionFeeDetail.create({
-      paymentId: payment.transaction_id,
-      admission_ref: data.student_roll, // "NEW_ADMISSION" or similar
-      course: data.course,
-      branch: data.branch,
-      category: data.category,
-      gender: data.gender,
-      dob: data.dob,
-      aadhar: data.aadhar,
-      address: data.address,
-      description: data.remarks
-    });
-  } else if (data.payment_category === "AFFILIATION") {
-    await db.AffiliationFeeDetail.create({
-      paymentId: payment.transaction_id,
-      college_code: data.student_roll, // In affiliation form, 'student_roll' holds 'code'
-      college_name: data.student_name, // 'student_name' holds 'collegeName'
-      affiliation_type: data.payment_subtype,
-      description: data.remarks
-    });
+  const merchantCustomerId = process.env.SBI_MERCHANT_CUSTOMER_ID || "2";
+  const paymode = process.env.SBI_PAYMODE || "NB";
+  const accessMedium = process.env.SBI_ACCESS_MEDIUM || "ONLINE";
+  const transactionSource = process.env.SBI_TRANSACTION_SOURCE || "ONLINE";
+
+  // Pipe-separated request string in the order of the bank's sample code (14 fields).
+  const singleRequest = `${merchantId}|${operatingMode}|${merchantCountry}|${merchantCurrency}|${amount}|${otherDetail}|${successUrl}|${failUrl}|${aggregatorId}|${merchantTxnId}|${merchantCustomerId}|${paymode}|${accessMedium}|${transactionSource}`;
+  // AES-128-CBC exactly as in the bank-supplied SBIChecksum sample (see utils/encryptor.js)
+  const encryptionKey = hostedFormKey();
+  const decryptFn = (c, k) => aes.decrypt(c, k);
+  const encryptTrans = aes.encrypt(singleRequest, encryptionKey);
+  logEncrypt({ merchantTxnId, field: "EncryptTrans", plaintext: singleRequest, ciphertext: encryptTrans, key: encryptionKey, decryptFn, maskIndexes: [5] });
+
+  // SBI_SEND_MULTI_ACCOUNT=false omits MultiAccountInstructionDtls; SBI then settles to the primary account.
+  const sendMultiAccount = process.env.SBI_SEND_MULTI_ACCOUNT !== "false";
+  const fields = { EncryptTrans: encryptTrans, merchIdVal: merchantId };
+  if (sendMultiAccount) {
+    fields.MultiAccountInstructionDtls = aes.encrypt(feeSplit, encryptionKey);
+    logEncrypt({ merchantTxnId, field: "MultiAccountInstructionDtls", plaintext: feeSplit, ciphertext: fields.MultiAccountInstructionDtls, key: encryptionKey, decryptFn });
   }
 
-  const cleanUrl = (url) => (url ? url.replace(/\/$/, "") : "");
-  const joinUrl = (base, pathSuffix) => `${cleanUrl(base)}${pathSuffix.startsWith("/") ? pathSuffix : `/${pathSuffix}`}`;
-  const apiBaseFromEnv = cleanUrl(process.env.API_URL);
-  const apiBaseUrl = apiBaseFromEnv
-    ? (/\/api$/i.test(apiBaseFromEnv) ? apiBaseFromEnv : `${apiBaseFromEnv}/api`)
-    : "https://localhost:4000/api";
+  return {
+    action: "https://epay.sbi.bank.in/secure/AggregatorHostedListener",
+    method: "POST",
+    merchantTxnId,
+    fields: sendMultiAccount
+      ? { EncryptTrans: fields.EncryptTrans, MultiAccountInstructionDtls: fields.MultiAccountInstructionDtls, merchIdVal: merchantId }
+      : fields,
+  };
+}
 
-  // SBI_PUSH_URL is the official term for the server-to-server callback.
-  // API_URL may be either https://host or https://host/api; both are supported.
-  const callbackUrl = cleanUrl(process.env.SBI_PUSH_URL) || cleanUrl(process.env.CALLBACK_URL) || joinUrl(apiBaseUrl, "/payment/callback");
-  const returnUrl = cleanUrl(process.env.RETURN_URL) || joinUrl(apiBaseUrl, "/payment/return");
-  const isBankHostedTestPage = (url) => /sbiuat\.bank\.in\/secure\/(?:sucess3|fail3)\.jsp/i.test(String(url || ""));
+// Save the order and its category detail row. `partner` is set for orders started by a partner portal.
+async function createOrder(data, partner) {
+  // Fails early (FEE_SETTLEMENT_UNAVAILABLE) when the fee's settlement account is not configured.
+  feeInstruction(data);
+  const merchantTxnId = "JNTUGV" + randomBytes(12).toString("hex");
 
-  try {
-    const sbiePayClient = new SBIEPayClient({
-      apiKey: process.env.SBI_MERCHANT_ID,
-      apiSecret: process.env.SBI_MERCHANT_KEY,
-      encryptionKey: process.env.SBI_ENCRYPTION_KEY_BASE64
-    }, getSbiEnvironment(), false);
-
-    const merchantId = data.merchantId || process.env.SBI_MERCHANT_ID;
-    const aggregatorId = data.aggregatorId || process.env.SBI_AGGREGATOR_ID || "SBIEPAY";
-
-    const operatingMode = data.operatingMode || process.env.SBI_OPERATING_MODE || "DOM";
-    const merchantCountry = data.merchantCountry || process.env.SBI_MERCHANT_COUNTRY || "IN";
-    const merchantCurrency = data.merchantCurrency || process.env.SBI_MERCHANT_CURRENCY || "INR";
-    const TotalDueAmount = String(data.amount);
-    const Otherdetail = data.student_name || "NA";
-
-    // SBI sends encrypted browser responses to these URLs. Route through the backend
-    // first so we can decrypt, store, and then redirect to the correct client page.
-    const successUrl = data.successUrl && !isBankHostedTestPage(data.successUrl) ? data.successUrl : returnUrl;
-    const failUrl = data.failUrl && !isBankHostedTestPage(data.failUrl) ? data.failUrl : returnUrl;
-
-    const merchantOrderNo = merchantTxnId;
-    const merchantCustomerId = data.merchantCustomerId || process.env.SBI_MERCHANT_CUSTOMER_ID || "2";
-    const paymode = data.paymode || process.env.SBI_PAYMODE || "NB";
-    const accessMedium = data.accessMedium || process.env.SBI_ACCESS_MEDIUM || "ONLINE";
-    const transactionSource = data.transactionSource || process.env.SBI_TRANSACTION_SOURCE || "ONLINE";
-
-    // Build the pipe-separated singleRequest string as per Bank Shared Code
-    const singleRequest = `${merchantId}|${operatingMode}|${merchantCountry}|${merchantCurrency}|${TotalDueAmount}|${Otherdetail}|${successUrl}|${failUrl}|${aggregatorId}|${merchantOrderNo}|${merchantCustomerId}|${paymode}|${accessMedium}|${transactionSource}`;
-    // Handle the Multi-Account Splits (support both camelCase and snake_case naming)
-    const multiAccountsStr = (
-      data.multiAccountInstructionDtls ||
-      data.multiAccountInstructionDetails ||
-      process.env.SBI_MULTI_ACCOUNT_INSTRUCTION_DTLS ||
-      "{AMOUNT}|INR|GRPT"
-    ).replace(/{AMOUNT}/g, data.amount);
-    // Encrypt using Encryptor.js as requested
-    const encryptionKey = data.encryptionKey || data.keyArray || process.env.SBI_ENCRYPTION_KEY_BASE64;
-    const encryptTrans = aes.encrypt(singleRequest, encryptionKey);
-    const encryptMAId = aes.encrypt(multiAccountsStr, encryptionKey);
-
-    let actionUrl = "https://test.epay.sbiuat.bank.in/secure/AggregatorHostedListener";
-    if (process.env.SBI_ENVIRONMENT === "LIVE") {
-      actionUrl = "https://sbiepay.sbi.co.in/secure/AggregatorHostedListener";
-    }
-
-    await appendVerificationLog("TRANSACTION REQUEST", [
-      ["Merchant Order Number", merchantOrderNo],
-      ["Merchant ID", merchantId],
-      ["Aggregator ID", aggregatorId],
-      ["Amount", TotalDueAmount],
-      ["Action URL", actionUrl],
-      ["Form Field merchIdVal", merchantId],
-      ["Success URL", successUrl],
-      ["Failure URL", failUrl]
-    ]);
-
-    return {
-      action: actionUrl,
-      method: "POST",
+  await db.sequelize.transaction(async transaction => {
+    const payment = await Payment.create({
       merchantTxnId,
-      fields: {
-        EncryptTrans: encryptTrans,
-        MultiAccountInstructionDtls: encryptMAId,
-        MultiAccountInstructionDetails: encryptMAId,
-        multiAccountInstructionDetails: encryptMAId,
-        merchIdVal: merchantId,
-        // Individual fields for the form
-        merchId: merchantId,
-        operatingMode: operatingMode,
-        merchantCountry: merchantCountry,
-        merchantCurrency: merchantCurrency,
-        amount: TotalDueAmount,
-        otherDetail: Otherdetail,
-        successUrl: successUrl,
-        failUrl: failUrl,
-        aggregatorId: aggregatorId,
-        merchantOrderNo: merchantOrderNo,
-        merchantCustomerId: merchantCustomerId,
-        paymode: paymode,
-        accessMedium: accessMedium,
-        transactionSource: transactionSource
-      }
-    };
+      student_roll: data.student_roll,
+      student_name: data.student_name,
+      father_name: data.father_name,
+      study_status: data.study_status,
+      email: data.email,
+      mobile: data.mobile,
+      current_year: data.year,
+      semester: data.semester,
+      college_code: data.college_code,
+      college_name: data.college_name,
+      branch_code: data.branch_code,
+      branch_name: data.branch_name,
+      course: data.course,
+      payment_type: data.payment_type,
+      payment_category: data.payment_category,
+      remarks: data.remarks ? String(data.remarks).slice(0, 255) : null,
+      amount: data.amount,
+      status: "INITIATED",
+      partner_id: partner ? partner.id : null,
+      partner_ref: partner ? partner.ref : null,
+      partner_return_url: partner ? partner.returnUrl : null,
+    }, { transaction });
 
+    if (data.payment_category === "PHD_FEE") {
+      await db.PhdFeeDetail.create({
+        paymentId: payment.transaction_id,
+        department: data.department,
+        fee_type: data.fee_type, // TUITION, ADMISSION etc
+        description: data.remarks
+      }, { transaction });
+    } else if (data.payment_category === "CERTIFICATE") {
+      await db.CertificateFeeDetail.create({
+        paymentId: payment.transaction_id,
+        certificate_type: data.payment_subtype,
+        college_code: data.college_code,
+        college_name: data.college_name,
+        approval_letter_ref: data.approval_letter_ref,
+        description: data.remarks
+      }, { transaction });
+    } else if (data.payment_category === "ADMISSION") {
+      await db.AdmissionFeeDetail.create({
+        paymentId: payment.transaction_id,
+        admission_ref: data.student_roll,
+        course: data.course,
+        branch: data.branch,
+        category: data.category,
+        gender: data.gender,
+        dob: data.dob,
+        aadhar: data.aadhar,
+        address: data.address,
+        description: data.remarks
+      }, { transaction });
+    } else if (data.payment_category === "AFFILIATION") {
+      await db.AffiliationFeeDetail.create({
+        paymentId: payment.transaction_id,
+        college_code: data.student_roll, // In affiliation form, 'student_roll' holds 'code'
+        college_name: data.student_name, // 'student_name' holds 'collegeName'
+        affiliation_type: data.payment_subtype,
+        description: data.remarks
+      }, { transaction });
+    }
+  });
+
+  return merchantTxnId;
+}
+
+// Order from this portal's own forms: save it and return the SBI form for the browser to post.
+exports.initiate = async (data) => {
+  try {
+    const merchantTxnId = await createOrder(data, null);
+    return buildGatewayForm({ ...data, merchantTxnId });
   } catch (error) {
-    console.error("SBI ePay Crypto/Hosted Form Error:", error.message);
+    logger.error("payment.hosted_form.failed", { errorName: error.name, errorCode: error.code });
     throw error;
   }
 };
+
+// Order from a partner portal (signed server-to-server request). A certificate already paid for under the
+// same partner_ref is not charged again. The student's browser is sent to checkout_url on this portal.
+exports.initiatePartner = async (data, partner) => {
+  const paid = await Payment.findOne({
+    where: { partner_id: partner.id, partner_ref: partner.ref, status: "SUCCESS" },
+    attributes: ["merchantTxnId"],
+  });
+  if (paid) {
+    const error = new Error("This application has already been paid for.");
+    error.code = "ALREADY_PAID";
+    error.merchantTxnId = paid.merchantTxnId;
+    throw error;
+  }
+  const merchantTxnId = await createOrder(data, partner);
+  return { merchantTxnId };
+};
+
+// Payment page for a partner order: the SBI form plus what the student is paying for.
+exports.checkout = async merchantTxnId => {
+  const order = await Payment.findOne({ where: { merchantTxnId }, raw: true });
+  if (!order || !order.partner_id) return null;
+  const summary = {
+    merchantTxnId,
+    status: order.status,
+    amount: order.amount,
+    student_name: order.student_name,
+    student_roll: order.student_roll,
+    course: order.course,
+    payment_category: order.payment_category,
+    payment_type: order.payment_type,
+    remarks: order.remarks,
+    partner_id: order.partner_id,
+    partner_ref: order.partner_ref,
+  };
+  if (order.payment_category === "CERTIFICATE") {
+    const detail = await db.CertificateFeeDetail.findOne({ where: { paymentId: order.transaction_id }, attributes: ["certificate_type"], raw: true });
+    summary.certificate_type = detail?.certificate_type || null;
+  }
+  if (order.status !== "INITIATED") return { summary, gateway: null };
+  return { summary, gateway: buildGatewayForm(order) };
+};
+
+// Partner fields of an order, used to send the student back with a signed result.
+exports.getPartnerOrder = merchantTxnId => Payment.findOne({
+  where: { merchantTxnId },
+  attributes: ["merchantTxnId", "partner_id", "partner_ref", "partner_return_url", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "updatedAt"],
+  raw: true,
+});
 
 exports.callback = async (body) => {
   let callbackBody = body || {};
@@ -411,201 +416,150 @@ exports.callback = async (body) => {
     }
   }
 
-  const normalizedBody = normalizeGatewayPayload(callbackBody);
-  const txn = await Payment.findOne({
-    where: { merchantTxnId: normalizedBody.merchantTxnId },
-  });
-
-  if (!txn) {
-    await appendVerificationLog("CALLBACK RESPONSE - TRANSACTION NOT FOUND", [
-      ["Raw Callback Body", callbackBody]
-    ]);
-    return;
-  }
-
-  normalizedBody.paymentId = txn.transaction_id;
-  normalizedBody.transactionNumber = normalizedBody.merchantTxnId;
-
-  txn.status = mapBankStatus(normalizedBody.status);
-  txn.bankTxnId = normalizedBody.bankTxnId || normalizedBody.bankReferenceNumber || normalizedBody.sbiePayRefId || normalizedBody.atrn;
-  txn.payment_mode = normalizedBody.paymentMode || normalizedBody.payMode || txn.payment_mode;
-  txn.gateway_response = JSON.stringify(normalizedBody);
-
-  await txn.save();
-
-  await appendVerificationLog("CALLBACK RESPONSE", [
-    ["Merchant Order Number", normalizedBody.merchantTxnId],
-    ["Raw Callback Body", callbackBody],
-    ["Incoming Bank Status", normalizedBody.status],
-    ["Mapped Local Status", txn.status],
-    ["Bank Transaction ID", txn.bankTxnId],
-    ["Service Charges Paid", normalizedBody.serviceChargePaid],
-    ["GST Paid", normalizedBody.gstPaid],
-    ["Gateway Response Stored", txn.gateway_response]
-  ]);
+  const id = callbackBody.merchantTxnId;
+  if (typeof id !== "string" || !/^JNTUGV[a-z0-9]{1,64}$/i.test(id)) return null;
+  return exports.verifyTransactionWithBank(id);
 };
 
-exports.getHistory = async (student_roll) => {
-  return await Payment.findAll({
-    where: { student_roll },
-    order: [['createdAt', 'DESC']]
-  });
+exports.getStatus = merchantTxnId => Payment.findOne({
+  where: { merchantTxnId },
+  attributes: ["merchantTxnId", "status", "amount", "payment_category", "createdAt", "bankTxnId", "payment_mode"],
+  raw: true
+});
+
+// Fee-detail table and the columns a receipt may show. Aadhaar, DOB and address are never returned.
+const RECEIPT_DETAILS = {
+  UNIVERSITY_EXAMINATION: ["ExamFeeDetail", ["exam_type", "year", "semester", "description"]],
+  CERTIFICATE: ["CertificateFeeDetail", ["certificate_type", "college_code", "college_name", "approval_letter_ref", "purpose", "description"]],
+  PHD_FEE: ["PhdFeeDetail", ["department", "fee_type", "description"]],
+  ADMISSION: ["AdmissionFeeDetail", ["admission_ref", "course", "branch", "category", "description"]],
+  AFFILIATION: ["AffiliationFeeDetail", ["college_code", "college_name", "affiliation_type", "description"]],
 };
 
-exports.getStatus = async (merchantTxnId) => {
-  const paymentInstance = await Payment.findOne({ where: { merchantTxnId } });
-  if (!paymentInstance) return null;
-
-  const txn = paymentInstance.toJSON();
-
-  // Fetch category-specific details so the receipt has everything
-  const exam = await db.ExamFeeDetail.findOne({ where: { paymentId: txn.transaction_id }, raw: true }) || {};
-  const phd = await db.PhdFeeDetail.findOne({ where: { paymentId: txn.transaction_id }, raw: true }) || {};
-  const cert = await db.CertificateFeeDetail.findOne({ where: { paymentId: txn.transaction_id }, raw: true }) || {};
-  const admission = await db.AdmissionFeeDetail.findOne({ where: { paymentId: txn.transaction_id }, raw: true }) || {};
-  const affiliation = await db.AffiliationFeeDetail.findOne({ where: { paymentId: txn.transaction_id }, raw: true }) || {};
-
-  // Delete duplicate IDs to cleanly merge
-  delete exam.id; delete exam.paymentId;
-  delete phd.id; delete phd.paymentId;
-  delete cert.id; delete cert.paymentId;
-  delete admission.id; delete admission.paymentId;
-  delete affiliation.id; delete affiliation.paymentId;
-
-  let gatewayResponse = {};
-  try {
-    gatewayResponse = txn.gateway_response ? JSON.parse(txn.gateway_response) : {};
-  } catch {
-    gatewayResponse = {};
-  }
-
-  const normalizedGateway = normalizeGatewayPayload({
-    ...gatewayResponse,
-    merchantTxnId: txn.merchantTxnId,
-    amount: gatewayResponse.amount || txn.amount,
-    status: gatewayResponse.status || txn.status,
-    bankTxnId: gatewayResponse.bankTxnId || txn.bankTxnId,
-    paymentId: txn.transaction_id,
-    transactionNumber: txn.merchantTxnId
+/** Everything the payment receipt shows. Only served to the browser holding the order's receipt cookie. */
+exports.getReceipt = async merchantTxnId => {
+  const payment = await Payment.findOne({
+    where: { merchantTxnId },
+    attributes: ["transaction_id", "merchantTxnId", "status", "amount", "currency", "payment_category", "payment_type",
+      "student_roll", "student_name", "email", "mobile", "course", "current_year", "semester", "college_code",
+      "college_name", "branch_name", "bankTxnId", "payment_mode", "gateway_response", "remarks", "createdAt", "updatedAt"],
+    raw: true,
   });
+  if (!payment) return null;
+  const { transaction_id: paymentId, gateway_response: gatewayResponse, ...receipt } = payment;
 
+  let bank = null;
+  try { bank = gatewayResponse ? JSON.parse(gatewayResponse) : null; } catch { bank = null; }
+  receipt.bank = bank?.source === "SBI_STATUS_QUERY" ? bank : null;
+
+  const [modelName, fields] = RECEIPT_DETAILS[payment.payment_category] || [];
+  receipt.detail = modelName && db[modelName]
+    ? await db[modelName].findOne({ where: { paymentId }, attributes: fields, raw: true })
+    : null;
+  return receipt;
+};
+
+// SBIePay double verification for the Aggregator Hosted integration
+// (docs/bank/double-verification-response-string.txt):
+//   POST queryRequest=ATRN(optional)|MerchantID|MerchantOrderNo|Amount, aggregatorId, merchantId
+// The reply is a plain pipe-separated packet:
+//   MerchantID|ATRN|Status|Country|Currency|Name|OrderNo|Amount|Description|BankCode|BankRef|Date|PayMode|CIN|MerchantID|FeeGST|Ref1..Ref10
+const STATUS_QUERY_URL = "https://epay.sbi.bank.in/payagg/statusQuery/getStatusQuery";
+
+exports.queryBankStatus = async (merchantTxnId, amount) => {
+  const merchantId = process.env.SBI_MERCHANT_ID;
+  const body = new URLSearchParams({
+    queryRequest: `|${merchantId}|${merchantTxnId}|${Number(amount).toFixed(2)}`,
+    aggregatorId: process.env.SBI_AGGREGATOR_ID || "SBIEPAY",
+    merchantId,
+  });
+  const response = await fetch(process.env.SBI_STATUS_QUERY_URL || STATUS_QUERY_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error(`SBI status query returned HTTP ${response.status}`);
+  const packet = parseSbiBrowserResponse((await response.text()).trim());
+  if (!packet || packet.format !== "DOUBLE_VERIFICATION") throw new Error("Unrecognised SBI status query response");
   return {
-    ...txn,
-    ...exam,
-    ...phd,
-    ...cert,
-    ...admission,
-    ...affiliation,
-    ...normalizedGateway,
-    gateway_response_details: normalizedGateway
+    orderRefNumber: packet.merchantTxnId,
+    orderAmount: packet.amount,
+    currency: packet.currency,
+    merchantId: packet.merchantId,
+    orderStatus: packet.status,
+    bankReference: clean(packet.atrn),
+    payMode: clean(packet.payMode),
+    // Stored on the order for the receipt. The payer name in the packet is deliberately left out.
+    details: {
+      source: "SBI_STATUS_QUERY",
+      sbiReference: clean(packet.atrn),
+      statusDescription: clean(packet.statusDescription),
+      payMode: clean(packet.payMode),
+      bankCode: clean(packet.bankCode),
+      bankReferenceNumber: clean(packet.bankReferenceNumber),
+      transactionDate: clean(packet.transactionDate),
+      cin: clean(packet.cin),
+      serviceCharge: packet.serviceChargePaid,
+      gst: packet.gstPaid,
+      totalCharges: packet.totalChargesPaid,
+    },
   };
 };
 
-exports.verifyTransactionWithBank = async (merchantTxnId) => {
-  const sbiePayClient = new SBIEPayClient({
-    apiKey: process.env.SBI_MERCHANT_ID,
-    apiSecret: process.env.SBI_MERCHANT_KEY,
-    encryptionKey: process.env.SBI_ENCRYPTION_KEY_BASE64
-  }, getSbiEnvironment(), false);
+function clean(value) {
+  const text = String(value ?? "").trim();
+  return text && text.toUpperCase() !== "NA" ? text.slice(0, 100) : null;
+}
 
-  try {
-    const existingTxn = await Payment.findOne({ where: { merchantTxnId } });
-    const merchantId = process.env.SBI_MERCHANT_ID;
-    const aggregatorId = process.env.SBI_AGGREGATOR_ID || "SBIEPAY";
-    const amount = existingTxn ? String(existingTxn.amount) : "N/A";
-    const queryRequest = `|${merchantId}|${merchantTxnId}|${amount}`;
-
-    const payload = {
-      orderRefNumber: merchantTxnId
-    };
-
-    await appendVerificationLog("DOUBLE VERIFICATION REQUEST", [
-      ["Merchant Order Number", merchantTxnId],
-      ["queryRequest", queryRequest],
-      ["aggregatorId", aggregatorId],
-      ["merchantId", merchantId],
-      ["SDK Payload", payload]
-    ]);
-
-    // Order inquiry API
-    const apiResponse = await sbiePayClient.order.transactionOrders(payload);
-
-    // Check if valid bank response
-    if (apiResponse && apiResponse.status === 1 && apiResponse.data && apiResponse.data.length > 0) {
-      const bankData = apiResponse.data[0];
-
-      // Update local BD if status changed from bank
-      const txn = existingTxn || await Payment.findOne({ where: { merchantTxnId } });
-      if (txn && bankData.orderStatus) {
-        // Safe mapping of SBI status to DB status
-        const mappedStatus = mapBankStatus(bankData.orderStatus);
-
-        if (txn.status !== mappedStatus) {
-          txn.status = mappedStatus;
-          if (bankData.paymentInfo && bankData.paymentInfo.paymentRefNumber) {
-            txn.bankTxnId = bankData.paymentInfo.paymentRefNumber;
-          }
-          await txn.save();
-        }
-      }
-
-      await appendVerificationLog("DOUBLE VERIFICATION RESPONSE", [
-        ["Merchant Order Number", merchantTxnId],
-        ["Raw Bank API Response", apiResponse],
-        ["Bank Status", bankData.orderStatus],
-        ["Bank Transaction ID", bankData.paymentInfo ? bankData.paymentInfo.paymentRefNumber : null],
-        ["Local DB Status", txn ? txn.status : null],
-        ["Verification Conclusion", txn && bankData.orderStatus ? "BANK RESPONSE RECEIVED" : "BANK RESPONSE RECEIVED - LOCAL TRANSACTION NOT FOUND"]
-      ]);
-
-      return {
-        merchantTxnId,
-        isVerified: true,
-        bankStatus: bankData.orderStatus,
-        bankTxnId: bankData.paymentInfo ? bankData.paymentInfo.paymentRefNumber : null,
-        localDbStatus: txn ? txn.status : null,
-        fullBankResponse: bankData
-      };
-    } else {
-      await appendVerificationLog("DOUBLE VERIFICATION RESPONSE - EMPTY OR INVALID", [
-        ["Merchant Order Number", merchantTxnId],
-        ["Raw Bank API Response", apiResponse],
-        ["Verification Conclusion", "INVALID OR EMPTY RESPONSE FROM BANK"]
-      ]);
-
-      return {
-        merchantTxnId,
-        isVerified: false,
-        error: "Invalid or empty response from bank.",
-        details: apiResponse.errors
-      };
-    }
-  } catch (error) {
-    console.warn("verifyTransactionWithBank error:", error.message);
-    await appendVerificationLog("DOUBLE VERIFICATION ERROR", [
-      ["Merchant Order Number", merchantTxnId],
-      ["Error", error.message],
-      ["Verification Conclusion", "SDK CALL FAILED OR TRANSACTION NOT FOUND IN BANK"]
-    ]);
-
-    return {
-      merchantTxnId,
-      isVerified: false,
-      error: "SDK call failed or transaction not found in bank."
-    };
+exports.verifyTransactionWithBank = async merchantTxnId => {
+  const txn = await exports.getStatus(merchantTxnId);
+  if (!txn) return null;
+  const row = await exports.queryBankStatus(merchantTxnId, txn.amount);
+  const amount = String(row?.orderAmount ?? "");
+  if (!row || row.orderRefNumber !== merchantTxnId || !/^\d+(\.\d{1,2})?$/.test(amount) ||
+      Number(amount) !== Number(txn.amount) || row.currency !== "INR" ||
+      (row.merchantId && String(row.merchantId) !== process.env.SBI_MERCHANT_ID)) {
+    throw new Error("Bank inquiry did not confirm the original order");
   }
+  const status = mapBankStatus(row.orderStatus);
+  const terminal = txn.status === "REFUNDED" ||
+    (txn.status === "SUCCESS" && status !== "REFUNDED") ||
+    (txn.status === "FAILED" && status === "PENDING");
+  const bankDetails = row.details ? {
+    bankTxnId: row.bankReference || txn.bankTxnId,
+    payment_mode: row.payMode || txn.payment_mode,
+    gateway_response: JSON.stringify({ ...row.details, verifiedAt: new Date().toISOString() }),
+  } : {};
+  if (!terminal && status !== txn.status) {
+    const [changed] = await Payment.update({ status, ...bankDetails },
+      { where: { merchantTxnId, status: txn.status } });
+    if (!changed) throw new Error("Concurrent verification; retry inquiry");
+  } else if (row.details && status === txn.status && !txn.payment_mode) {
+    // Same status, but the order has no bank details yet (e.g. verified before they were recorded).
+    await Payment.update(bankDetails, { where: { merchantTxnId, status: txn.status } });
+  }
+  const payment = await exports.getStatus(merchantTxnId);
+  logger.info("payment.bank_verification.completed", { status: payment?.status });
+  return payment;
 };
 
 exports.decodeReturnPayload = async (encryptedPayload) => {
   try {
-    const encryptionKey = process.env.SBI_ENCRYPTION_KEY_BASE64;
+    const encryptionKey = hostedFormKey();
 
-    // Decrypt using Encryptor.js
-    const decrypted = aes.decrypt(encryptedPayload, encryptionKey);
-
-    return await buildReturnPayload(decrypted, encryptedPayload);
+    let decrypted;
+    try {
+      decrypted = aes.decrypt(encryptedPayload, encryptionKey);
+    } catch (error) {
+      logDecrypt({ ciphertext: encryptedPayload, key: encryptionKey, error });
+      throw error;
+    }
+    const payload = await buildReturnPayload(decrypted, encryptedPayload);
+    logDecrypt({ ciphertext: encryptedPayload, key: encryptionKey, plaintext: decrypted, parsed: payload.parsed });
+    return payload;
   } catch (error) {
-    console.error("Failed to decode return payload using Encryptor.js:", error);
+    logger.warn("payment.return.decrypt.failed", { errorName: error.name, errorCode: error.code });
     return null;
   }
 };
@@ -614,7 +568,7 @@ exports.parseReturnPayload = async (plainPayload) => {
   try {
     return await buildReturnPayload(plainPayload, null);
   } catch (error) {
-    console.error("Failed to parse plain SBI return payload:", error);
+    logger.warn("payment.return.parse.failed", { errorName: error.name, errorCode: error.code });
     return null;
   }
 };

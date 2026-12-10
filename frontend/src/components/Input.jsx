@@ -1,29 +1,26 @@
-import { useId } from "react";
+import React, { useId } from "react";
 
 export function Input({ label, error, className = "", id, ...props }) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const errorId = `${inputId}-error`;
   const describedBy = [props["aria-describedby"], error && errorId].filter(Boolean).join(" ");
-  return (
-    <div className="mb-4">
-      {label && <label htmlFor={inputId} className="mb-1 block text-sm font-semibold text-slate-800">{label}</label>}
 
+  return (
+    <div className="field" style={{ marginBottom: "1rem" }}>
+      {label && (
+        <label htmlFor={inputId}>
+          {label}{props.required && <span aria-hidden="true" style={{ color: "var(--danger)" }}> *</span>}
+        </label>
+      )}
       <input
         {...props}
         id={inputId}
         aria-invalid={error ? true : props["aria-invalid"]}
         aria-describedby={describedBy || undefined}
-        className={`
-          min-h-11 w-full rounded-lg border bg-white px-3 py-2 text-base text-gray-950
-          ${error ? "border-red-500" : "border-gray-300"}
-          focus:outline-none focus:ring-2 
-          ${error ? "focus:ring-red-500" : "focus:ring-blue-500"}
-          ${className}
-        `}
+        className={`field-control ${className}`.trim()}
       />
-
-      {error && <p id={errorId} className="mt-1 text-sm text-red-700">{error}</p>}
+      {error && <p id={errorId} className="form-error" style={{ margin: ".35rem 0 0", padding: ".4rem .6rem" }}>{error}</p>}
     </div>
   );
 }

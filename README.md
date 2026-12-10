@@ -2,13 +2,13 @@
 # JNTU-GV Payments System
 
 ## Overview
-This is the official payment system for JNTU-GV, handling various fee types including examination, PhD, certificates, and more.
+This is the official payment system for JNTU-GV, handling admission, Ph.D., certificate course, affiliation, hostel and other University fees. Degree-certificate fees are started from exams.jntugv.edu.in and paid here ([docs/partner-integration.md](docs/partner-integration.md)); examination fees are not collected on this portal.
 The application consists of a React frontend and a Node.js/Express backend.
 
 ## Tech Stack
-- **Frontend**: React, TanStack Query, Tailwind CSS, Zod, Axios.
+- **Frontend**: React, Vite, Tailwind CSS, Axios.
 - **Backend**: Node.js, Express, Sequelize (MySQL), Zod, Helmet.
-- **Validation**: Zod (Shared schema logic across both stacks).
+- **Validation**: Zod on the backend (authoritative).
 
 ## Getting Started
 
@@ -32,11 +32,12 @@ The application consists of a React frontend and a Node.js/Express backend.
 
 ### Configuration
 Create `.env` files in both `frontend` and `backend` directories.
-See `.env.example` (if available) for required variables like `DB_HOST`, `DB_USER`, `DB_PASS`, `SBI_MERCHANT_ID`, etc.
+Copy `backend/.env.example` to `backend/.env` and fill in every value; each variable is described there.
 
-Payment initiation is fail-closed. Set `PAYMENTS_ENABLED=true` only after SBI has activated the live merchant credentials and whitelisted the public callback and return URLs. `SBI_ENVIRONMENT=LIVE` selects the live SBI SDK and hosted payment endpoint.
+The application uses live SBI endpoints only. Configure the required backend environment, install TLS certificates, and set `PAYMENTS_ENABLED=true` to accept payments. `false` provides an operational maintenance switch. Startup validates required credentials and public HTTPS URLs.
 
-The deployed frontend currently uses `src/MaintenanceApp.jsx` as its entry component. To reopen the portal after approval, change the import and rendered component in `src/main.jsx` back to `App`.
+The service directory and fee forms are available in production. Mock-bank and integration-test screens are removed.
+The portal exposes the hostel, admission, certificate course, affiliation, direct challan and Ph.D. fee modules, plus the `/pay/:token` payment page for degree certificates started on the examination portal. Payment policies must also be approved for production and enabled through `VITE_EPAY_POLICIES_APPROVED=true`.
 
 ### Running Development Servers
 
@@ -56,31 +57,64 @@ The deployed frontend currently uses `src/MaintenanceApp.jsx` as its entry compo
 
 ## Payment policy review
 
-The policy pages are available at `/privacy-policy` and `/refund-policy`, with the existing terms at `/terms-and-conditions`. The frontend production configuration enables these pages, their home and footer links, and the required payment-form checkbox through `VITE_EPAY_POLICIES_APPROVED=true`. Confirm the effective dates and support details before deploying. This switch is independent of payment activation.
+The policy pages are available at `/privacy-policy` and `/refund-policy`, with the existing terms at `/terms-and-conditions`. The frontend production configuration leaves draft policies disabled. After approval, enable the pages and required payment-form checkbox through `VITE_EPAY_POLICIES_APPROVED=true`. Confirm the effective dates and support details before deploying. This switch is independent of payment activation.
 
 ## API Documentation
 Detailed API documentation for payment initiation endpoints can be found in [API_DOCS.md](./API_DOCS.md).
 
 ## Project Structure
-- `frontend/src/hooks`: TanStack Query hooks.
-- `frontend/src/schemas`: Zod validation schemas.
-- `backend/src/controllers`: Request handlers.
-- `backend/src/validators`: Request validation logic.
-- `backend/src/services`: Business logic and database interactions.
+```
+backend/
+  server.js                 HTTPS entry point (TLS files in backend/certs/, not in git)
+  sync_db.js                One-off schema sync (npm run migrate)
+  src/config/production.js  Startup validation of .env
+  src/routes/               payments.js (/api/payment), system.js (/api/system)
+  src/controllers/          HTTP handlers
+  src/services/paymentService.js  Order creation, SBI form building, return/callback parsing, bank inquiry
+  src/validators/           Zod schema for /initiate
+  src/models/               Sequelize models (payments + per-category fee detail tables)
+  src/utils/encryptor.js    AES-128-CBC exactly as the bank SBIChecksum sample
+  src/utils/feeSettlement.js  Category -> SBI settlement code (MultiAccountInstructionDtls)
+  src/utils/receiptAccess.js  Signed receipt-access cookies
+  src/utils/logger.js       Structured JSON logs (winston, stdout -> PM2 logs)
+  tests/                    Jest tests (npm test)
+frontend/
+  src/api/paymentApi.js     Calls /initiate and checks the SBI redirect before auto-posting
+  src/pages/forms/          One form per fee category
+  src/pages/                Portal, receipt and policy pages
+docs/                       Bank reference material and notices (internal audits live in docs/private/ on the server, never in git)
+```
 
 ## Payment Flow
-1. **Initiation**: User fills form -> Frontend validates with Zod -> Calls POST `/api/payment/initiate`.
-2. **Bank Redirection**: Backend returns payment gateway URL + encrypted parameters. Frontend redirects user.
+1. **Initiation**: User fills form -> POST `/api/payment/initiate` -> backend validates and stores the order.
+2. **Bank Redirection**: Backend returns the SBI URL and exactly three fields (`EncryptTrans`, `MultiAccountInstructionDtls`, `merchIdVal`); the browser auto-posts them to SBI.
 3. **Processing**: User completes payment on SBI portal.
-4. **Callback**: SBI server calls Backend webhook (`/api/payment/callback`) to update status.
-5. **Return**: User is redirected back to Frontend (`/payment/return`) to see status.
+4. **Browser return**: SBI returns to `/api/payment/success` or `/api/payment/failure`; both routes verify the order with the bank before redirecting to the matching frontend result page.
+5. **Server callback**: SBI separately calls `/api/payment/callback` (`SBI_PUSH_URL`) to trigger verification.
+
+Degree certificates: the examination portal's server sends a signed request to `/api/payment/initiate`, redirects the
+student to the returned `/pay/<token>` link, and after step 4 the student is sent back to the examination portal with a
+signed result. See [docs/partner-integration.md](docs/partner-integration.md).
+
+## Debugging
+- Logs: `pm2 logs jntugv-epay-backend` (JSON lines). Key events: `payment.gateway_redirect.prepared`, `payment.initiation.failed`, `payment.hosted_form.failed`, `payment.return.decrypt.failed`, `payment.return.verified`, `payment.callback.verified`.
+- `payment.initiation.failed` without an `errorCode` usually means the request body was stripped or an unknown `payment_category` reached `src/utils/feeSettlement.js`.
+- `pm2 restart jntugv-epay-backend` is required after any backend code or `.env` change.
+- Tests: `cd backend && npm test`. `tests/sbiEncryption.test.js` proves byte-for-byte parity with the bank's encryption sample.
 
 ## Deployment
-This project uses GitHub Actions for continuous deployment. Any code pushed to the `main` branch will automatically be deployed to the production server at `<server-ip>`.
+This project uses GitHub Actions for continuous deployment. Any code pushed to the `main` branch will automatically be deployed to the production server (its address is the `DEPLOY_HOST` secret).
 
 ### GitHub Secrets Required
 To enable the auto-deployment, ensure the following secret is configured in your GitHub repository settings (`Settings > Secrets and variables > Actions`):
-- `SSH_PRIVATE_KEY`: The SSH private key for `root` access to the production server.
+- `DEPLOY_HOST`: the production server address.
+- `SSH_PRIVATE_KEY`: the SSH private key of the deploy user.
 
 ## Contact
 For issues, please contact the JNTU-GV DMC department.
+
+### Production configuration
+
+Serve the frontend and `/api` on the same HTTPS origin. Provision `backend/certs/key.pem` and `cert.pem`; the backend does not generate certificates. Set all required values from `backend/.env.example`, including a persistent random receipt key of at least 32 bytes and the bank-assigned settlement code for every offered fee category. PM2 reads payment availability from the backend environment. Set `PAYMENTS_ENABLED=true` to enable live initiation, then restart with updated environment. No bank testing mode is supported.
+
+Examination amounts are checked against the server-side subtype fee schedule before payment initiation. Other categories that accept manually entered amounts still require finance-approved server-side tariffs, and bank confirmation of the integration, before accepting funds.

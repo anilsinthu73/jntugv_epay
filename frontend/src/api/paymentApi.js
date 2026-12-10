@@ -1,19 +1,79 @@
 import axios from "axios";
 
-// Helper to remove trailing slash from base URL
+
 const getBaseUrl = () => {
-  const url = import.meta.env.VITE_API_URL || "";
-  return url.endsWith("/") ? url.slice(0, -1) : url;
+  const url = (import.meta.env.VITE_API_URL || "").trim();
+  return url.replace(/\/+$/, "").replace(/\/api$/i, "");
 };
 
-// Create configured axios instance
 export const apiClient = axios.create({
   baseURL: getBaseUrl(),
+  timeout: 30000,
 });
+
+function invalidGatewayResponse(message) {
+  const error = new Error(message);
+  error.code = "INVALID_GATEWAY_REDIRECT";
+  return error;
+}
+
+// The only parameters SBI AggregatorHostedListener accepts. MultiAccountInstructionDtls is
+// optional (backend switch SBI_SEND_MULTI_ACCOUNT); the other two are always required.
+const SBI_REQUIRED_FIELDS = ["EncryptTrans", "merchIdVal"];
+const SBI_FORM_FIELDS = [...SBI_REQUIRED_FIELDS, "MultiAccountInstructionDtls"];
+
+function validateHostedPayment(data) {
+  const method = String(data?.method || "POST").toUpperCase();
+  let action;
+
+  try {
+    action = new URL(data?.action);
+  } catch {
+    throw invalidGatewayResponse("The bank returned an invalid payment redirect.");
+  }
+
+  if (
+    action.protocol !== "https:" ||
+    action.hostname !== "epay.sbi.bank.in" ||
+    action.username ||
+    action.password ||
+    !/^JNTUGV[a-z0-9]{1,64}$/i.test(data?.merchantTxnId || "") ||
+    !["GET", "POST"].includes(method)
+  ) {
+    throw invalidGatewayResponse("The bank returned an invalid payment redirect.");
+  }
+
+  if (method === "POST") {
+    const fields = data.fields;
+    if (
+      !fields ||
+      typeof fields !== "object" ||
+      Array.isArray(fields) ||
+      !SBI_REQUIRED_FIELDS.every((key) => key in fields) ||
+      !Object.keys(fields).every((key) => SBI_FORM_FIELDS.includes(key)) ||
+      !Object.values(fields).every((value) => typeof value === "string" && value.length > 0)
+    ) {
+      throw invalidGatewayResponse("The bank returned an invalid payment form.");
+    }
+  }
+
+  return { ...data, action: action.href, method };
+}
 
 export async function initiatePayment(payload) {
   const res = await apiClient.post("/api/payment/initiate", payload);
-  return res.data;
+  const payment = validateHostedPayment(res.data);
+  try { sessionStorage.setItem("epay-order:" + payment.merchantTxnId, "1"); } catch { /* Storage is optional. */ }
+  return payment;
+}
+
+// Payment page for an order started on a partner portal (e.g. a degree certificate on exams.jntugv.edu.in).
+// Returns { summary, gateway } — gateway is null once the order is no longer open.
+export async function getCheckout(token) {
+  const res = await apiClient.get(`/api/payment/checkout/${encodeURIComponent(token)}`);
+  const gateway = res.data.gateway ? validateHostedPayment(res.data.gateway) : null;
+  if (gateway) try { sessionStorage.setItem("epay-order:" + gateway.merchantTxnId, "1"); } catch { /* Storage is optional. */ }
+  return { summary: res.data.summary, gateway };
 }
 
 export async function getPaymentStatus(merchantTxnId) {
@@ -23,16 +83,6 @@ export async function getPaymentStatus(merchantTxnId) {
 
 export async function getPaymentHistory(studentRoll) {
   const res = await apiClient.get(`/api/payment/history/${studentRoll}`);
-  return res.data;
-}
-
-export async function mockBankCallback(callbackData) {
-  const res = await apiClient.post("/api/payment/callback", callbackData);
-  return res.data;
-}
-
-export async function decryptPaymentData(encryptedString) {
-  const res = await apiClient.post("/api/payment/decrypt", { data: encryptedString });
   return res.data;
 }
 

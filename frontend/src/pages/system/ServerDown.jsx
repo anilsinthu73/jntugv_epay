@@ -1,29 +1,17 @@
 import React from "react";
+import { StatusPage } from "../../components/StatusPage";
 
 export function ServerDown() {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 px-4">
-      <div className="bg-white p-8 rounded-2xl shadow-lg max-w-md text-center">
-
-        <div className="text-6xl text-red-600 mb-4">⚠️</div>
-
-        <h1 className="text-2xl font-bold mb-2">
-          Service Temporarily Unavailable
-        </h1>
-
-        <p className="text-gray-600 mb-4">
-          Our servers are currently unreachable. This may be due to network
-          issues, maintenance, or high load.
-        </p>
-
-        <p className="text-sm text-gray-500">
-          If this issue persists, please try again after some time.
-        </p>
-
-        <div className="mt-6 text-xs text-gray-400">
-          Error Code: <span className="font-semibold">UPSTREAM FAILURE (NGINX)</span>
-        </div>
-      </div>
-    </div>
+    <StatusPage
+      tone="warning"
+      icon="plug"
+      code="Error 503 · Service unavailable"
+      title="The payment service is temporarily unavailable"
+      actions={[{ label: "Try again", onClick: () => window.location.reload(), primary: true, icon: "refresh" }, { label: "Home", to: "/" }]}
+      meta="No payment is started while the service is unavailable, so you will not be charged."
+    >
+      The portal cannot reach the payment server right now. This is usually brief; please try again shortly.
+    </StatusPage>
   );
 }

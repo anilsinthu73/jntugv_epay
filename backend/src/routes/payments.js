@@ -1,29 +1,42 @@
 const express = require("express");
 const router = express.Router();
 const paymentController = require("../controllers/paymentController");
+const { livePaymentsEnabled } = require("../config/production");
+const { rateLimit } = require("../middleware/rateLimit");
 
-function paymentsPaused(req, res) {
+// Generous per-IP limits: students in a college lab or exam centre often share one public IP.
+const initiateLimit = rateLimit({ name: "initiate", windowMs: 10 * 60 * 1000, max: 60 });
+const bankNotifyLimit = rateLimit({ name: "bank_notify", windowMs: 60 * 1000, max: 300 });
+const readLimit = rateLimit({ name: "status", windowMs: 60 * 1000, max: 120 });
+// A partner portal's server sends every student's request from one address, so it gets its own, larger budget.
+const partnerLimit = rateLimit({ name: "partner", windowMs: 60 * 1000, max: 600 });
+const initiateLimits = (req, res, next) => (req.get("X-Partner-Id") ? partnerLimit : initiateLimit)(req, res, next);
+router.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
-  return res.status(503).json({
-    error: "Payment initiation is temporarily paused",
-    code: "JNTU-GV_PAY_PAUSE"
-  });
+  next();
+});
+
+function requireLivePayments(req, res, next) {
+  if (livePaymentsEnabled()) return next();
+  return res.status(503).json({ error: "Payments are temporarily unavailable.", code: "PAYMENTS_UNAVAILABLE" });
 }
 
-router.post("/initiate", paymentsPaused);
-router.get("/initiate", paymentsPaused);
-router.post("/callback", paymentController.callbackHandler);
-router.post("/sbipush-response", paymentController.callbackHandler);
-router.get("/status/:merchantTxnId", paymentController.getPaymentStatus);
-router.get("/history/:studentRoll", paymentController.getPaymentHistory);
-router.post("/decrypt", paymentController.decryptPaymentData);
+router.post("/initiate", initiateLimits, requireLivePayments, paymentController.initiatePayment);
+router.get("/checkout/:token", readLimit, requireLivePayments, paymentController.checkout);
+router.get("/partner/status/:merchantTxnId", partnerLimit, paymentController.partnerStatus);
+router.get("/initiate", (req, res) => res.set("Allow", "POST").status(405).json({ error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }));
+router.post("/callback", bankNotifyLimit, paymentController.callbackHandler);
+router.post("/sbipush-response", bankNotifyLimit, paymentController.callbackHandler);
+router.get("/status/:merchantTxnId", readLimit, paymentController.getPaymentStatus);
+router.get("/history/:studentRoll", (req, res) => res.status(403).json({ error: "Private payment history requires identity verification.", code: "HISTORY_FORBIDDEN" }));
 
-router.get("/return", paymentController.clientReturnHandler);
-router.post("/return", paymentController.clientReturnHandler);
+router.get("/return", bankNotifyLimit, paymentController.clientReturnHandler);
+router.post("/return", bankNotifyLimit, paymentController.clientReturnHandler);
+router.get("/success", bankNotifyLimit, paymentController.clientReturnHandler);
+router.post("/success", bankNotifyLimit, paymentController.clientReturnHandler);
+router.get("/failure", bankNotifyLimit, paymentController.clientReturnHandler);
+router.post("/failure", bankNotifyLimit, paymentController.clientReturnHandler);
 
-router.get("/payment-response/:merchantTxnId", paymentController.getPaymentStatus);
-
-// Double Verification with SBI
-router.get("/verify-bank/:merchantTxnId", paymentController.verifyWithBank);
+router.get("/payment-response/:merchantTxnId", readLimit, paymentController.getPaymentStatus);
 
 module.exports = router;
