@@ -7,6 +7,7 @@ import { PageHero } from "../../components/PageHero";
 import { Icon } from "../../components/Icon";
 import { isValidHTNo } from "../../utils/validations";
 import { initiatePayment } from "../../api/paymentApi";
+import { useApiErrorHandler } from "../../api/apiErrors";
 
 export function HostelsForm() {
   const [ht, setHt] = useState('');
@@ -17,6 +18,7 @@ export function HostelsForm() {
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const handleApiError = useApiErrorHandler();
   const [paymentData, setPaymentData] = useState(null); const formRef = useRef(null);
 
   useEffect(() => {
@@ -49,12 +51,7 @@ export function HostelsForm() {
       });
       setPaymentData(res);
     } catch (err) {
-      const status = err.response?.status;
-      setError(status === 400
-        ? "Check your details, including your email and 10-digit mobile number."
-        : status === 503
-          ? "Hostel payments are not open at the moment. Please try again later."
-          : "The payment could not be started. Check your transaction history before trying again.");
+      setError(handleApiError(err));
       setBusy(false);
     }
   }

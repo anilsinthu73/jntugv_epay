@@ -6,6 +6,7 @@ import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
 import { initiatePayment } from "../../api/paymentApi";
+import { useApiErrorHandler } from "../../api/apiErrors";
 
 /**
  * Enhanced ChallanForm
@@ -25,6 +26,7 @@ export function ChallanForm() {
   const [referenceId, setReferenceId] = useState("");
   const [processing, setProcessing] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const handleApiError = useApiErrorHandler();
   const [paymentData, setPaymentData] = useState(null);
 
   const formRef = useRef(null);
@@ -60,16 +62,16 @@ export function ChallanForm() {
 
   function validate() {
     if (!name.trim()) {
-      alert("Name is required.");
+      setSubmitError("Name is required.");
       return false;
     }
     if (!purpose.trim()) {
-      alert("Purpose is required.");
+      setSubmitError("Purpose is required.");
       return false;
     }
     const am = Number(amount);
     if (!am || am <= 0) {
-      alert("Enter a valid amount greater than 0.");
+      setSubmitError("Enter a valid amount greater than 0.");
       return false;
     }
     return true;
@@ -101,12 +103,7 @@ export function ChallanForm() {
       // IMPORTANT: backend should save the created record with referenceId
       setPaymentData(res);
     } catch (err) {
-      const status = err.response?.status;
-      setSubmitError(status === 400
-        ? "Check your challan details, including your email and 10-digit mobile number."
-        : status === 503
-          ? "Payments are temporarily unavailable. Please try again later."
-          : "The payment service could not confirm initiation. Check your transaction history before trying again.");
+      setSubmitError(handleApiError(err));
       setProcessing(false);
     }
   }

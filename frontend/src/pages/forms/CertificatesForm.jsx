@@ -9,6 +9,7 @@ import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
 import { isValidHTNo } from "../../utils/validations";
 import { initiatePayment } from "../../api/paymentApi";
+import { useApiErrorHandler } from "../../api/apiErrors";
 
 export function CertificatesForm() {
   const [ht, setHt] = useState("");
@@ -29,6 +30,8 @@ export function CertificatesForm() {
 
   const [paymentData, setPaymentData] = useState(null);
   const [busy, setBusy] = useState(false);
+  const handleApiError = useApiErrorHandler();
+  const [error, setError] = useState("");
   const formRef = useRef(null);
 
   // Must equal CERTIFICATE_FEES in backend/src/validators/paymentValidator.js (server rejects other amounts).
@@ -69,13 +72,14 @@ export function CertificatesForm() {
   async function submit(e) {
     e.preventDefault();
 
-    if (!isValidHTNo(ht)) return alert("Invalid Hallticket Number");
-    if (!name.trim()) return alert("Name is required");
-    if (mobile && mobile.length !== 10) return alert("Mobile number must be exactly 10 digits");
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return alert("Invalid email format");
-    if (!amount || Number(amount) <= 0) return alert("Valid fee amount is required");
+    if (!isValidHTNo(ht)) return setError("Enter a valid hall ticket number.");
+    if (!name.trim()) return setError("Name is required.");
+    if (mobile && mobile.length !== 10) return setError("Mobile number must be exactly 10 digits.");
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError("Enter a valid email address.");
+    if (!amount || Number(amount) <= 0) return setError("A valid fee amount is required.");
     if (busy || paymentData) return;
     setBusy(true);
+    setError("");
 
     try {
       const res = await initiatePayment({
@@ -98,7 +102,7 @@ export function CertificatesForm() {
 
       setPaymentData(res);
     } catch (err) {
-      alert(err.response?.data?.error || "Unable to initiate payment.");
+      setError(handleApiError(err));
       setBusy(false);
     }
   }
@@ -250,6 +254,7 @@ export function CertificatesForm() {
           />
 
           <PaySummary amount={amount} rows={[["Document", DEGREE_DOCUMENTS[cert].name], ["Programme", PROGRAMMES[programme].name], ["Hall ticket", ht], ["Name", name]]} />
+          {error && <p role="alert" className="form-error">{error}</p>}
           <PaymentPolicyConsent />
           <Button type="submit" disabled={busy}>{busy ? "Starting secure payment…" : payLabel(amount)}</Button>
         </form>

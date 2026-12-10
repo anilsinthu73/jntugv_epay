@@ -31,7 +31,7 @@ export function VerifiedReceipt() {
     setResult(null);
     if (id) getPaymentStatus(id)
       .then(record => { if (active) setResult({ id, record }); })
-      .catch(() => { if (active) setResult({ id }); });
+      .catch(err => { if (active) setResult({ id, httpStatus: err.response?.status }); });
     return () => { active = false; };
   }, [id, attempt]);
 
@@ -57,6 +57,26 @@ export function VerifiedReceipt() {
   }
 
   const record = result.record;
+  if (!record && result.httpStatus === 403) {
+    return (
+      <StatusPage tone="warning" icon="lock" code="Error 403 · Receipt protected" title="This receipt opens only in the paying browser"
+        actions={[{ label: "Transaction history", to: "/history", primary: true, icon: "history" }, { label: "Contact support", to: "/contact", icon: "mail" }]}
+        meta={<>Order reference: <span className="mono">{id}</span></>}>
+        For your privacy, a receipt can be viewed only in the browser used to make the payment. Open it there, or
+        contact support with the order reference below. Please do not pay again.
+      </StatusPage>
+    );
+  }
+  if (!record && result.httpStatus === 404) {
+    return (
+      <StatusPage tone="neutral" icon="search" code="Error 404 · Order not found" title="We couldn't find this order"
+        actions={[{ label: "Transaction history", to: "/history", primary: true, icon: "history" }, { label: "Contact support", to: "/contact", icon: "mail" }]}
+        meta={<>Order reference: <span className="mono">{id}</span></>}>
+        No payment exists with this order reference. Check that the link is complete. If money was debited, contact
+        support with the order reference and your bank reference.
+      </StatusPage>
+    );
+  }
   if (!record) {
     return (
       <StatusPage tone="warning" icon="alert" code="Status unavailable" title="We couldn't load this order"

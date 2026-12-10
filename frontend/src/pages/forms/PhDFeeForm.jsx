@@ -7,9 +7,12 @@ import { Button } from "../../components/Button";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { initiatePayment } from "../../api/paymentApi";
+import { useApiErrorHandler } from "../../api/apiErrors";
 import { parseHTNumber } from "../../utils/htParser";
 
 export function PhDFeeForm() {
+  const handleApiError = useApiErrorHandler();
+  const [error, setError] = useState("");
   const [regNo, setRegNo] = useState("");
   const [name, setName] = useState("");
   const [fatherName, setFatherName] = useState("");
@@ -64,17 +67,17 @@ export function PhDFeeForm() {
   async function submit(e) {
     e.preventDefault();
 
-    if (!regNo.trim()) return alert("Registration Number is required.");
+    if (!regNo.trim()) return setError("Registration Number is required.");
 
     // Strict Ph.D Validation
     const parsed = parseHTNumber(regNo);
-    if (!parsed.valid) return alert("Invalid Registration Number.");
+    if (!parsed.valid) return setError("Invalid Registration Number.");
     if (parsed.course !== "Ph.D Program") {
-      return alert(`This portal is for Ph.D. Scholars only. Your ID indicates: ${parsed.course}`);
+      return setError(`This portal is for Ph.D. Scholars only. Your ID indicates: ${parsed.course}`);
     }
 
-    if (!feeType) return alert("Please select fee type.");
-    if (!amount) return alert("Amount must not be empty.");
+    if (!feeType) return setError("Please select fee type.");
+    if (!amount) return setError("Amount must not be empty.");
 
     const payload = {
       student_roll: regNo,
@@ -91,12 +94,12 @@ export function PhDFeeForm() {
     };
 
     try {
+      setError("");
       setProcessing(true);
       const resp = await initiatePayment(payload);
       setPaymentData(resp);
     } catch (err) {
-      alert(err.response?.data?.error || "Failed to initiate payment");
-      console.error(err);
+      setError(handleApiError(err));
     } finally {
       setProcessing(false);
     }
@@ -226,6 +229,7 @@ export function PhDFeeForm() {
           />
 
           <PaySummary amount={amount} rows={[["Fee type", pretty(feeType)], ["Department", department], ["Registration no.", regNo]]} />
+          {error && <p role="alert" className="form-error">{error}</p>}
           <PaymentPolicyConsent />
           <Button type="submit" disabled={processing}>
             {processing ? "Starting secure payment…" : payLabel(amount)}

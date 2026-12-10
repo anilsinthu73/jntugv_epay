@@ -53,11 +53,23 @@ if (process.env.NODE_ENV !== "production") app.use(require("morgan")(":method :s
 app.use("/api/payment", paymentRoutes);
 app.use("/api/system", systemRoutes);
 
-
-
 // Root
 app.get("/", (req, res) => {
   res.json({ ok: true, app: "jntugv-payments-backend" });
+});
+
+// Every API error is JSON with a stable `code`, so the frontend can show the matching error page.
+app.use((req, res) => res.status(404).json({ error: "Not found.", code: "NOT_FOUND" }));
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = Number(err.status || err.statusCode) || 500;
+  if (status >= 500) logger.error("request.failed", { errorName: err.name, errorCode: err.code });
+  const reply = status === 413 ? { error: "Request too large.", code: "PAYLOAD_TOO_LARGE" }
+    : status === 400 ? { error: "Malformed request.", code: "BAD_REQUEST" }
+      : status < 500 ? { error: "Request not accepted.", code: "REQUEST_REJECTED" }
+        : { error: "Internal server error.", code: "SERVER_ERROR" };
+  res.status(status >= 400 && status < 600 ? status : 500).json(reply);
 });
 
 const https = require("https");

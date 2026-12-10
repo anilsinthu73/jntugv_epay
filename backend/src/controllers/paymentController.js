@@ -13,11 +13,11 @@ exports.initiatePayment = async (req, res) => {
     res.json(data);
   } catch (err) {
     if (err.name === 'ZodError') {
-      return res.status(400).json({ error: "Validation Error", details: err.issues });
+      return res.status(400).json({ error: "Validation Error", code: "VALIDATION_ERROR", details: err.issues });
     }
     logger.error("payment.initiation.failed", { errorName: err.name, errorCode: err.code });
-    if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return res.status(503).json({ error: err.message });
-    res.status(500).json({ error: "Failed to initiate payment" });
+    if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return res.status(503).json({ error: err.message, code: "FEE_SETTLEMENT_UNAVAILABLE" });
+    res.status(500).json({ error: "Failed to initiate payment", code: "INITIATION_FAILED" });
   }
 };
 
@@ -39,13 +39,13 @@ exports.callbackHandler = async (req, res) => {
 exports.getPaymentStatus = async (req, res) => {
   try {
     const merchantTxnId = req.params.merchantTxnId;
-    if (!canReadReceipt(req, merchantTxnId)) return res.sendStatus(403);
+    if (!canReadReceipt(req, merchantTxnId)) return res.status(403).json({ error: "Receipt access denied.", code: "RECEIPT_FORBIDDEN" });
     const status = await paymentService.getStatus(merchantTxnId);
-    if (!status) return res.sendStatus(404);
+    if (!status) return res.status(404).json({ error: "Order not found.", code: "ORDER_NOT_FOUND" });
     res.json(status);
   } catch (err) {
     logger.error("payment.status.read.failed", { errorName: err.name, errorCode: err.code });
-    res.status(500).json({ error: "Unable to fetch status" });
+    res.status(500).json({ error: "Unable to fetch status", code: "STATUS_UNAVAILABLE" });
   }
 };
 

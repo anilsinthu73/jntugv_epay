@@ -7,6 +7,7 @@ import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { PROGRAMMES, ROMAN, admissionProgrammeOptions } from "../../config/catalog";
 import { initiatePayment } from "../../api/paymentApi";
+import { useApiErrorHandler } from "../../api/apiErrors";
 
 export function AdmissionsForm({ pharmacy = false }) {
   const [form, setForm] = useState({
@@ -27,6 +28,8 @@ export function AdmissionsForm({ pharmacy = false }) {
 
   const [paymentData, setPaymentData] = useState(null);
   const [busy, setBusy] = useState(false);
+  const handleApiError = useApiErrorHandler();
+  const [error, setError] = useState("");
   const formRef = useRef(null);
   const info = PROGRAMMES[form.course];
   const lateral = Boolean(info.lateralEntryYear);
@@ -74,12 +77,13 @@ export function AdmissionsForm({ pharmacy = false }) {
     if (!needsBranch) delete payload.branch;
 
     setBusy(true);
+    setError("");
     try {
       const res = await initiatePayment(payload);
       setPaymentData(res);
     } catch (err) {
       setBusy(false);
-      alert(err.response?.data?.error || "Unable to initiate payment.");
+      setError(handleApiError(err));
     }
   }
 
@@ -240,6 +244,7 @@ export function AdmissionsForm({ pharmacy = false }) {
         />
 
         <PaySummary amount={form.amount} rows={[["Programme", info.name], ["Entry", lateral && form.entry === "LATERAL" ? `Lateral (${ROMAN[info.lateralEntryYear - 1]} Year)` : "Regular (I Year)"], ["Branch", needsBranch ? form.branch : ""], ["Applicant", form.name]]} />
+        {error && <p role="alert" className="form-error">{error}</p>}
         <PaymentPolicyConsent />
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
           <Icon name="lock" />{busy ? "Starting secure payment…" : payLabel(form.amount)}

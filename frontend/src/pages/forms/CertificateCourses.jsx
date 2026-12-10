@@ -10,6 +10,7 @@ import { PaySummary, payLabel } from "../../components/PaySummary";
 import { NotFound } from "../NotFound";
 import { CERTIFICATE_COURSES, batchOptions } from "../../config/catalog";
 import { initiatePayment } from "../../api/paymentApi";
+import { useApiErrorHandler } from "../../api/apiErrors";
 
 // /certificate-courses: one card per course in backend/src/config/programmes.json → certificateCourses.
 export function CertificateCoursesIndex() {
@@ -44,6 +45,7 @@ export function CertificateCourseForm() {
   const [payment, setPayment] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const handleApiError = useApiErrorHandler();
   const [amount, setAmount] = useState("");
   const [batch, setBatch] = useState(batches[1].value);
 
@@ -74,10 +76,7 @@ export function CertificateCourseForm() {
         remarks: `${course.name} - ${batch} batch`,
       }));
     } catch (err) {
-      const status = err.response?.status;
-      setError(status === 503
-        ? "Payments for this course are not open at the moment. Please try again later."
-        : err.response?.data?.details?.[0]?.message || err.response?.data?.error || "Unable to start the course payment.");
+      setError(handleApiError(err));
       setBusy(false);
     }
   }

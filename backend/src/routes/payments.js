@@ -19,11 +19,11 @@ function requireLivePayments(req, res, next) {
 }
 
 router.post("/initiate", initiateLimit, requireLivePayments, paymentController.initiatePayment);
-router.get("/initiate", (req, res) => res.set("Allow", "POST").sendStatus(405));
+router.get("/initiate", (req, res) => res.set("Allow", "POST").status(405).json({ error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }));
 router.post("/callback", bankNotifyLimit, paymentController.callbackHandler);
 router.post("/sbipush-response", bankNotifyLimit, paymentController.callbackHandler);
 router.get("/status/:merchantTxnId", readLimit, paymentController.getPaymentStatus);
-router.get("/history/:studentRoll", (req, res) => res.status(403).json({ error: "Private payment history requires identity verification." }));
+router.get("/history/:studentRoll", (req, res) => res.status(403).json({ error: "Private payment history requires identity verification.", code: "HISTORY_FORBIDDEN" }));
 
 router.get("/return", bankNotifyLimit, paymentController.clientReturnHandler);
 router.post("/return", bankNotifyLimit, paymentController.clientReturnHandler);

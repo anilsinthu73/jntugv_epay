@@ -8,6 +8,7 @@ const getBaseUrl = () => {
 
 export const apiClient = axios.create({
   baseURL: getBaseUrl(),
+  timeout: 30000,
 });
 
 function invalidGatewayResponse(message) {

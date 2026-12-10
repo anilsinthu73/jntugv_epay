@@ -6,8 +6,12 @@ import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
 import { initiatePayment } from "../../api/paymentApi";
+import { useApiErrorHandler } from "../../api/apiErrors";
 
 export function AffiliationForm() {
+  const handleApiError = useApiErrorHandler();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");
   const [collegeName, setCollegeName] = useState("");
   const [email, setEmail] = useState("");
@@ -31,13 +35,10 @@ export function AffiliationForm() {
   async function submit(e) {
     e.preventDefault();
 
-    if (!code || code.length < 2) {
-      return alert("Please enter a valid college code (Min 2 chars).");
-    }
-
-    if (!collegeName.trim()) {
-      return alert("College name is required.");
-    }
+    if (busy) return;
+    setError("");
+    if (!code || code.length < 2) return setError("Enter a valid college code (at least 2 characters).");
+    if (!collegeName.trim()) return setError("College name is required.");
 
     const payload = {
       student_roll: code,
@@ -51,8 +52,13 @@ export function AffiliationForm() {
       remarks: `Affiliation Fee - ${collegeName} (${code})`,
     };
 
-    const res = await initiatePayment(payload);
-    setPaymentData(res);
+    setBusy(true);
+    try {
+      setPaymentData(await initiatePayment(payload));
+    } catch (err) {
+      setError(handleApiError(err));
+      setBusy(false);
+    }
   }
 
   return (
@@ -125,8 +131,9 @@ export function AffiliationForm() {
           />
 
           <PaySummary amount={amount} rows={[["College", collegeName], ["College code", code]]} />
+          {error && <p role="alert" className="form-error">{error}</p>}
           <PaymentPolicyConsent />
-          <Button type="submit">{payLabel(amount)}</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Starting secure payment…" : payLabel(amount)}</Button>
         </form>
       </div>
 

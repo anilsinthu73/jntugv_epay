@@ -11,6 +11,7 @@ import { Button } from "../../components/Button";
 import { isValidHTNo } from "../../utils/validations";
 import { parseHTNumber } from "../../utils/htParser";
 import { initiatePayment } from "../../api/paymentApi";
+import { useApiErrorHandler } from "../../api/apiErrors";
 
 export function ExamFeeForm({ pharmacy = false }) {
   const [ht, setHt] = useState("");
@@ -31,6 +32,7 @@ export function ExamFeeForm({ pharmacy = false }) {
   const [processing, setProcessing] = useState(false);
   const [paymentData, setPaymentData] = useState(null);
   const [formError, setFormError] = useState("");
+  const handleApiError = useApiErrorHandler();
 
   const formRef = useRef(null);
   const paymentRequestInProgress = useRef(false);
@@ -52,16 +54,14 @@ export function ExamFeeForm({ pharmacy = false }) {
 
   /* Exam fee schedule. MUST equal EXAMINATION_FEES in
      backend/src/validators/paymentValidator.js, or the server rejects the payment
-     with "Examination fee does not match the selected fee type".
-     TEMPORARY low amounts for live SBI testing; real fees are
-     REGULAR 750, SUPPLEMENTARY 360, REVALUATION 1000, RC 300, SHORT_MEMO 50, SPECIAL_SUPPLY 950. */
+     with "Examination fee does not match the selected fee type". */
   const feeChart = {
-    REGULAR: 7,
-    SUPPLEMENTARY: 1,
-    REVALUATION: 1,
-    RC: 5,
+    REGULAR: 750,
+    SUPPLEMENTARY: 360,
+    REVALUATION: 1000,
+    RC: 300,
     SHORT_MEMO: 50,
-    SPECIAL_SUPPLY: 9,
+    SPECIAL_SUPPLY: 950,
   };
 
   const examDescriptions = {
@@ -136,13 +136,7 @@ export function ExamFeeForm({ pharmacy = false }) {
       const res = await initiatePayment(payload);
       setPaymentData(res);
     } catch (err) {
-      if (err.response?.status === 503) {
-        setFormError("Online payments are temporarily unavailable. Please try again later.");
-      } else if (err.code === "INVALID_GATEWAY_REDIRECT") {
-        setFormError("We couldn't open SBI ePay securely. Check transaction history before trying again, or contact support.");
-      } else {
-        setFormError("We couldn't start your payment. Check transaction history before trying again, or contact support.");
-      }
+      setFormError(handleApiError(err));
       paymentRequestInProgress.current = false;
     } finally {
       setProcessing(false);

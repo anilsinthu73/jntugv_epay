@@ -30,7 +30,7 @@ import { TransactionHistory } from "./pages/TransactionHistory";
 import { HostelsForm } from "./pages/forms/HostelsForm";
 
 // System / Status pages
-import { ServerError } from "./pages/ServerError";
+import { HttpErrorPage } from "./pages/HttpErrorPage";
 import { Maintenance500 } from "./pages/system/Maintenance500";
 import { ServerDown } from "./pages/system/ServerDown";
 
@@ -81,7 +81,7 @@ export default function App() {
 
         {/* System pages */}
         <Route path="/page-disabled" element={<PageDisabled />} />
-        <Route path="/error/500" element={<ServerError />} />
+        <Route path="/error/:code" element={<HttpErrorPage />} />
         <Route path="/system/maintenance" element={<Maintenance500 />} />
         <Route path="/system/server-down" element={<ServerDown />} />
 

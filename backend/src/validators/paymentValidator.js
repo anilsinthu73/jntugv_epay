@@ -14,15 +14,13 @@ const isAcademicYear = v => {
 const PLACEHOLDER = /^(unknown|n\/?a|null|undefined|-+)$/i;
 
 // Exam fee schedule (authoritative). Must equal feeChart in frontend/src/pages/forms/ExamFeeForm.jsx.
-// TEMPORARY low amounts for live SBI testing; real fees are
-// REGULAR 750, SUPPLEMENTARY 360, REVALUATION 1000, RC 300, SHORT_MEMO 50, SPECIAL_SUPPLY 950.
 const EXAMINATION_FEES = Object.freeze({
-    REGULAR: 7,
-    SUPPLEMENTARY: 1,
-    REVALUATION: 1,
-    RC: 5,
+    REGULAR: 750,
+    SUPPLEMENTARY: 360,
+    REVALUATION: 1000,
+    RC: 300,
     SHORT_MEMO: 50,
-    SPECIAL_SUPPLY: 9,
+    SPECIAL_SUPPLY: 950,
 });
 
 // Certificate fee schedule (authoritative). Must equal certFees in
