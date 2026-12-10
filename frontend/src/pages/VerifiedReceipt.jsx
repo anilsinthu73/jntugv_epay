@@ -156,7 +156,7 @@ export function ReceiptView({ record, onRefresh }) {
           <tbody>
             <tr><th scope="row">University fee{record.payment_category ? ` (${categoryLabel(record.payment_category)})` : ""}</th><td>{formatINR(record.amount)}</td></tr>
             <tr>
-              <th scope="row">Transaction charge{mode ? ` – ${mode.name}` : ""}{charges.bearer ? <small className="receipt-sub">Borne by the {charges.bearer}</small> : null}</th>
+              <th scope="row">Transaction charge{mode ? ` – ${mode.name}` : ""}</th>
               <td>{charges.total ? formatINR(charges.fee) : "Nil"}</td>
             </tr>
             <tr>
