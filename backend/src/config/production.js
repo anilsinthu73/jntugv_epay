@@ -14,7 +14,6 @@ function validateProductionConfig(env = process.env) {
     "DB_USER",
     "DB_NAME",
     "SBI_MERCHANT_ID",
-    "SBI_MERCHANT_KEY",
     "SBI_ENCRYPTION_KEY",
     "RECEIPT_SIGNING_KEY",
   ];

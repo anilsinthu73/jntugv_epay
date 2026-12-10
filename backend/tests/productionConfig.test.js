@@ -32,7 +32,6 @@ test.each([
   { RECEIPT_SIGNING_KEY: "" },
   { SBI_PUSH_URL: "http://pay.example.org" },
   { RETURN_URL: "https://test.epay.sbiuat.bank.in" },
-  { SBI_MERCHANT_KEY: "" },
 ])("rejects invalid production configuration: %j", (patch) => {
   expect(() => validateProductionConfig({ ...valid(), ...patch })).toThrow();
 });

@@ -19,10 +19,7 @@ The application consists of a React frontend and a Node.js/Express backend.
 ### Installation
 
 1. **Clone Repository (if not already done)**
-2. **Provision the SBI SDK**
-   Obtain the bank-issued `epay_nodejs_sdk-1.0.0.tgz` from your approved SBI integration distribution and place it in `backend/lib/`. This private archive is required by the backend and is not downloaded from npm. The lockfile records its SHA-512 integrity; use the matching archive.
-
-3. **Install Dependencies**
+2. **Install Dependencies**
    ```bash
    # Frontend
    cd frontend

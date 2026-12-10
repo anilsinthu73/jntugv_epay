@@ -4,6 +4,8 @@ import { getPaymentStatus } from "../api/paymentApi";
 import { Icon } from "../components/Icon";
 import { StatusPage } from "../components/StatusPage";
 import { SITE } from "../config/site";
+import { PROGRAMMES, EXAM_TYPES, DEGREE_DOCUMENTS, CERTIFICATE_COURSES } from "../config/catalog";
+import { payModeLabel, bankName, amountInWords, formatINR, maskMobile, transactionCharges } from "../config/receiptFormat";
 
 const STATES = {
   SUCCESS: { tone: "success", icon: "checkCircle", title: "Payment successful", doc: "Payment receipt",
@@ -16,7 +18,6 @@ const STATES = {
     text: "The bank has not yet confirmed this payment. Do not pay again; check again in a few minutes." },
 };
 
-const formatAmount = value => Number(value).toLocaleString("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 });
 const formatDate = value => value ? new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—";
 const formatCategory = value => (value || "—").replaceAll("_", " ").toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 
@@ -88,8 +89,17 @@ export function VerifiedReceipt() {
     );
   }
 
+  return <ReceiptView record={record} onRefresh={() => refresh(n => n + 1)} />;
+}
+
+/** The receipt document itself (also used for print / save as PDF). */
+export function ReceiptView({ record, onRefresh }) {
   const state = STATES[record.status] || STATES.PENDING;
   const paid = record.status === "SUCCESS";
+  const bank = record.bank || {};
+  const mode = payModeLabel(record.payment_mode || bank.payMode);
+  const charges = transactionCharges({ payMode: record.payment_mode || bank.payMode, serviceCharge: bank.serviceCharge, gst: bank.gst, amount: record.amount });
+  const paidOn = bank.transactionDate ? formatBankDate(bank.transactionDate) : formatDate(record.updatedAt || record.createdAt);
 
   return (
     <section className={`receipt${paid ? " receipt-print-root" : ""}`}>
@@ -98,11 +108,12 @@ export function VerifiedReceipt() {
           <img src="/jntugv-logo.png" alt={`${SITE.universityShort} seal`} width="64" height="64" />
           <div>
             <h2>{SITE.university}</h2>
-            <p>{SITE.portal} · {SITE.websiteLabel}</p>
+            <p>Dwarapudi, Vizianagaram – 535003 · {SITE.websiteLabel}</p>
           </div>
           <div className="receipt-doc-title">
-            <b>{state.doc}</b>
-            <span>Generated {formatDate(new Date())}</span>
+            <b>{paid ? "e-Receipt" : state.doc}</b>
+            <span>Online payment through {SITE.gateway}</span>
+            <span>Date: {paidOn}</span>
           </div>
         </header>
 
@@ -113,29 +124,67 @@ export function VerifiedReceipt() {
             <p>{state.text}</p>
           </div>
           <div className="receipt-amount">
-            <small>Amount</small>
-            <b>{formatAmount(record.amount)}</b>
+            <small>{paid ? "Total paid" : "Amount"}</small>
+            <b>{formatINR(charges.totalPaid)}</b>
           </div>
         </div>
 
-        <dl className="receipt-table">
-          <div><dt>Order reference</dt><dd className="mono">{record.merchantTxnId}</dd></div>
-          <div><dt>Bank reference</dt><dd className="mono">{record.bankTxnId || "—"}</dd></div>
-          <div><dt>Fee category</dt><dd>{formatCategory(record.payment_category)}</dd></div>
-          <div><dt>Status</dt><dd>{record.status}</dd></div>
-          <div><dt>Order date</dt><dd>{formatDate(record.createdAt)}</dd></div>
-          <div><dt>Payment gateway</dt><dd>{SITE.gateway}</dd></div>
-        </dl>
+        <ReceiptSection title="Transaction details">
+          <Row label="Order / receipt number" value={record.merchantTxnId} mono />
+          <Row label="SBI ePay reference (ATRN)" value={bank.sbiReference || record.bankTxnId} mono />
+          <Row label="Bank reference number" value={bank.bankReferenceNumber} mono />
+          <Row label="Payment mode" value={mode && <><b>{mode.name}</b>{mode.description && mode.description !== mode.name && <small className="receipt-sub">{mode.description}</small>}</>} />
+          <Row label="Bank" value={bankName(bank.bankCode)} />
+          <Row label="Transaction date & time" value={paidOn} />
+          <Row label="Status" value={<>{record.status}{bank.statusDescription && <small className="receipt-sub">{bank.statusDescription} (as reported by SBI)</small>}</>} />
+          <Row label="Order created" value={formatDate(record.createdAt)} />
+        </ReceiptSection>
+
+        <ReceiptSection title={record.payment_category === "AFFILIATION" ? "College details" : "Payer details"}>
+          {payerRows(record).map(([label, value, mono]) => <Row key={label} label={label} value={value} mono={mono} />)}
+        </ReceiptSection>
+
+        <ReceiptSection title="Fee particulars">
+          <Row label="Category" value={categoryLabel(record.payment_category)} />
+          {particularRows(record).map(([label, value]) => <Row key={label} label={label} value={value} />)}
+        </ReceiptSection>
+
+        <section className="receipt-section">
+          <h3>Payment breakdown</h3>
+        </section>
+        <table className="receipt-amounts">
+          <tbody>
+            <tr><th scope="row">University fee{record.payment_category ? ` (${categoryLabel(record.payment_category)})` : ""}</th><td>{formatINR(record.amount)}</td></tr>
+            <tr>
+              <th scope="row">Transaction charge{mode ? ` – ${mode.name}` : ""}{charges.bearer ? <small className="receipt-sub">Borne by the {charges.bearer}</small> : null}</th>
+              <td>{charges.total ? formatINR(charges.fee) : "Nil"}</td>
+            </tr>
+            <tr>
+              <th scope="row">GST on transaction charge{charges.fee > 0 && charges.tax > 0 ? ` @ ${Math.round((charges.tax / charges.fee) * 100)}%` : ""}</th>
+              <td>{charges.total ? formatINR(charges.tax) : "Nil"}</td>
+            </tr>
+            <tr>
+              <th scope="row">Total transaction charges{charges.bearer === "University" && <small className="receipt-sub">Paid by the University; not collected from the student</small>}</th>
+              <td>{charges.total ? formatINR(charges.total) : "Nil"}</td>
+            </tr>
+            <tr className="receipt-total">
+              <th scope="row">Total amount paid (in figures)<small className="receipt-sub">University fee{charges.bearer === "Student" ? " + transaction charges + GST" : ""}</small></th>
+              <td>{formatINR(charges.totalPaid)}</td>
+            </tr>
+            <tr><th scope="row">Total amount paid (in words)</th><td>{amountInWords(charges.totalPaid)}</td></tr>
+          </tbody>
+        </table>
 
         <footer className="receipt-foot">
-          <span>This is a computer-generated document and does not require a signature.</span>
-          <span>Queries: {SITE.supportEmail}</span>
+          <span>This is a computer-generated receipt and does not require a signature. Verify it with the order number above.</span>
+          <span>University: {SITE.supportEmail}</span>
+          <span>SBI ePay: sbiepay@sbi.co.in · 022-2752 3725 (quote the SBI ePay reference)</span>
         </footer>
       </article>
 
       <div className="receipt-actions">
         {paid && <button type="button" className="btn btn-primary" onClick={() => window.print()}><Icon name="print" />Print / save as PDF</button>}
-        {!paid && <button type="button" className="btn btn-primary" onClick={() => refresh(n => n + 1)}><Icon name="refresh" />Check again</button>}
+        {!paid && <button type="button" className="btn btn-primary" onClick={() => onRefresh()}><Icon name="refresh" />Check again</button>}
         <Link className="btn btn-outline" to="/history"><Icon name="history" />Transaction history</Link>
         <Link className="btn btn-outline" to="/"><Icon name="home" />Make another payment</Link>
       </div>
@@ -147,4 +196,90 @@ export function VerifiedReceipt() {
       )}
     </section>
   );
+}
+
+function ReceiptSection({ title, children }) {
+  const rows = React.Children.toArray(children).filter(Boolean);
+  if (!rows.length) return null;
+  return (
+    <section className="receipt-section">
+      <h3>{title}</h3>
+      <dl className="receipt-table">{rows}</dl>
+    </section>
+  );
+}
+
+function Row({ label, value, mono }) {
+  if (value === null || value === undefined || value === "") return null;
+  return <div><dt>{label}</dt><dd className={mono ? "mono" : undefined}>{value}</dd></div>;
+}
+
+const CATEGORY_LABELS = {
+  UNIVERSITY_EXAMINATION: "University examination fee",
+  CERTIFICATE: "University certificate fee",
+  PHD_FEE: "Ph.D. fee",
+  ADMISSION: "Admission fee",
+  AFFILIATION: "College affiliation fee",
+  PGCP_COURSE: "Certificate course fee",
+  HOSTEL_FEE: "Hostel fee",
+  OTHER_FEE: "Challan / miscellaneous fee",
+};
+const categoryLabel = value => CATEGORY_LABELS[value] || formatCategory(value);
+const programmeName = code => PROGRAMMES[code]?.name || code;
+const yearSem = (year, sem) => [year && `${year} Year`, sem && `Semester ${sem}`].filter(Boolean).join(" · ");
+
+function payerRows(r) {
+  if (r.payment_category === "AFFILIATION") {
+    return [["College code", r.student_roll, true], ["College name", r.student_name], ["Mobile number", maskMobile(r.mobile)], ["Email", r.email]];
+  }
+  const idLabel = r.payment_category === "PHD_FEE" ? "Registration number"
+    : r.payment_category === "ADMISSION" ? "Application / admission number" : "Roll number / hall ticket";
+  return [
+    [idLabel, r.student_roll, true],
+    ["Name", r.student_name],
+    ["Mobile number", maskMobile(r.mobile)],
+    ["Email", r.email],
+    ["Programme", r.course && programmeName(r.course)],
+    ["Year / semester", yearSem(r.current_year, r.semester)],
+    ["Branch", r.branch_name],
+    ["College", [r.college_name, r.college_code && `(${r.college_code})`].filter(Boolean).join(" ")],
+  ];
+}
+
+function particularRows(r) {
+  const d = r.detail || {};
+  const rows = [];
+  switch (r.payment_category) {
+    case "UNIVERSITY_EXAMINATION":
+      rows.push(["Examination", EXAM_TYPES[d.exam_type]?.name || d.exam_type], ["Year / semester", yearSem(d.year, d.semester)]);
+      break;
+    case "CERTIFICATE":
+      rows.push(["Certificate type", DEGREE_DOCUMENTS[d.certificate_type]?.name || d.certificate_type], ["Purpose", d.purpose],
+        ["Approval letter reference", d.approval_letter_ref]);
+      break;
+    case "PHD_FEE":
+      rows.push(["Fee type", d.fee_type && formatCategory(d.fee_type)], ["Department", d.department]);
+      break;
+    case "ADMISSION":
+      rows.push(["Admission programme", d.course && programmeName(d.course)], ["Branch", d.branch], ["Reservation category", d.category]);
+      break;
+    case "AFFILIATION":
+      rows.push(["Affiliation type", d.affiliation_type && formatCategory(d.affiliation_type)]);
+      break;
+    case "PGCP_COURSE": {
+      const course = CERTIFICATE_COURSES.find(c => r.remarks?.startsWith(c.name));
+      rows.push(["Course", course?.name]);
+      break;
+    }
+    default:
+      rows.push(["Fee type", r.payment_type && formatCategory(r.payment_type)]);
+  }
+  rows.push(["Remarks", r.remarks || d.description]);
+  return rows.filter(([, value]) => value);
+}
+
+// SBI reports "2026-12-10 16:02:59" in IST.
+function formatBankDate(value) {
+  const date = new Date(String(value).replace(" ", "T") + "+05:30");
+  return Number.isNaN(date.getTime()) ? value : formatDate(date);
 }

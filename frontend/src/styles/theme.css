@@ -378,6 +378,19 @@ img, svg { display: block; max-width: 100%; }
 .receipt-table > div:nth-child(odd) { padding-right: 1.5rem; }
 .receipt-table dt { color: var(--muted); font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .receipt-table dd { margin: .2rem 0 0; color: var(--ink); font-weight: 650; overflow-wrap: anywhere; }
+.receipt-doc-title span { display: block; }
+.receipt-section { padding: .25rem clamp(1.25rem, 4vw, 2.25rem) 0; }
+.receipt-section h3 { margin: 1rem 0 0; padding-bottom: .4rem; border-bottom: 2px solid var(--navy-800); color: var(--navy-900); font-family: var(--serif); font-size: 1rem; letter-spacing: .02em; }
+.receipt-section .receipt-table { padding: 0 0 .25rem; }
+.receipt-sub { display: block; margin-top: .1rem; color: var(--muted); font-size: .8rem; font-weight: 500; }
+.receipt-amounts { width: calc(100% - 2 * clamp(1.25rem, 4vw, 2.25rem)); margin: 1.25rem clamp(1.25rem, 4vw, 2.25rem) 1.5rem; border-collapse: collapse; border: 1px solid var(--line-strong); font-size: .95rem; }
+.receipt-section + .receipt-amounts { margin-top: .75rem; }
+.receipt-amounts td { text-align: right; white-space: nowrap; }
+.receipt-amounts tr:last-child td { white-space: normal; text-align: left; }
+.receipt-amounts th, .receipt-amounts td { padding: .65rem .9rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.receipt-amounts th { width: 45%; background: var(--navy-50); color: var(--navy-900); font-weight: 650; }
+.receipt-amounts td { font-weight: 650; }
+.receipt-amounts .receipt-total th, .receipt-amounts .receipt-total td { border-top: 2px solid var(--navy-800); font-size: 1.05rem; color: var(--navy-900); }
 .receipt-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; padding: 1rem clamp(1.25rem, 4vw, 2.25rem); background: var(--navy-50); color: var(--muted); font-size: .8rem; }
 .receipt-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; margin-top: 1.5rem; }
 .receipt-help { margin-top: 1.25rem; }
@@ -462,4 +475,8 @@ img, svg { display: block; max-width: 100%; }
   .main { padding: 0 !important; }
   .receipt-doc { border: 1px solid #999 !important; box-shadow: none !important; }
   .receipt-status, .receipt-foot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .receipt-amounts th, .receipt-section h3 { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .receipt-section, .receipt-amounts { break-inside: avoid; }
+  .receipt-table { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .receipt-table > div { padding: .45rem 0; }
 }

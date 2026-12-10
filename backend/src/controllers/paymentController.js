@@ -40,7 +40,7 @@ exports.getPaymentStatus = async (req, res) => {
   try {
     const merchantTxnId = req.params.merchantTxnId;
     if (!canReadReceipt(req, merchantTxnId)) return res.status(403).json({ error: "Receipt access denied.", code: "RECEIPT_FORBIDDEN" });
-    const status = await paymentService.getStatus(merchantTxnId);
+    const status = await paymentService.getReceipt(merchantTxnId);
     if (!status) return res.status(404).json({ error: "Order not found.", code: "ORDER_NOT_FOUND" });
     res.json(status);
   } catch (err) {

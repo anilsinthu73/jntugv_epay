@@ -3,17 +3,15 @@ jest.mock("../src/models", () => ({
   Payment: { findOne: jest.fn(), update: jest.fn(), create: jest.fn() },
   sequelize: { transaction: jest.fn() },
 }));
-jest.mock("epay_nodejs_sdk", () => ({ SBIEPayClient: jest.fn() }));
 const { Payment, sequelize } = require("../src/models");
-const { SBIEPayClient } = require("epay_nodejs_sdk");
 const service = require("../src/services/paymentService");
 const { issueReceipt, canReadReceipt } = require("../src/utils/receiptAccess");
 const id = "JNTUGV0123456789abcdef";
-const transactionOrders = jest.fn();
+const bankQuery = jest.fn();
 
 beforeEach(() => {
   jest.resetAllMocks();
-  SBIEPayClient.mockImplementation(() => ({ order: { transactionOrders } }));
+  jest.spyOn(service, "queryBankStatus").mockImplementation((...args) => bankQuery(...args));
   sequelize.transaction.mockImplementation(callback => callback({}));
   Payment.create.mockResolvedValue({ transaction_id: 1 });
   Payment.findOne.mockResolvedValue({ merchantTxnId: id, status: "PENDING", amount: "250.00" });
@@ -32,13 +30,13 @@ test("receipt permission is bound to the order", () => {
 });
 
 test.each([["other", "250"], [id, "25.00"]])("mismatched inquiry leaves the ledger unchanged", async (orderRefNumber, orderAmount) => {
-  transactionOrders.mockResolvedValue({ status: 1, data: [{ orderRefNumber, orderAmount, currency: "INR", orderStatus: "PAID" }] });
+  bankQuery.mockResolvedValue({ orderRefNumber, orderAmount, currency: "INR", orderStatus: "PAID" });
   await expect(service.verifyTransactionWithBank(id)).rejects.toThrow();
   expect(Payment.update).not.toHaveBeenCalled();
 });
 
 test("matched bank result is applied conditionally", async () => {
-  transactionOrders.mockResolvedValue({ status: 1, data: [{ orderRefNumber: id, orderAmount: "250", currency: "INR", orderStatus: "PAID" }] });
+  bankQuery.mockResolvedValue({ orderRefNumber: id, orderAmount: "250", currency: "INR", orderStatus: "PAID" });
   await service.verifyTransactionWithBank(id);
   expect(Payment.update).toHaveBeenCalledWith(expect.objectContaining({ status: "SUCCESS" }), { where: { merchantTxnId: id, status: "PENDING" } });
 });
@@ -108,17 +106,14 @@ test("double-verification response uses the merchant order number field and stil
   Payment.findOne
     .mockResolvedValueOnce({ merchantTxnId: id, status: "PENDING", amount: "250.00" })
     .mockResolvedValueOnce({ merchantTxnId: id, status: "SUCCESS", amount: "250.00" });
-  transactionOrders.mockResolvedValue({
-    status: 1,
-    data: [{
+  bankQuery.mockResolvedValue({
       orderRefNumber: id,
       orderAmount: "250",
       currency: "INR",
       merchantId,
       orderStatus: "SUCCESS",
-      paymentInfo: { paymentRefNumber: "198949" },
-    }],
-  });
+      bankReference: "4560849246012",
+    });
 
   const response = [
     merchantId, "4560849246012", "SUCCESS", "IN", "INR", "Test User", id,
@@ -129,7 +124,7 @@ test("double-verification response uses the merchant order number field and stil
 
   try {
     const result = await service.callback({ Response: response });
-    expect(transactionOrders).toHaveBeenCalledWith({ orderRefNumber: id });
+    expect(bankQuery).toHaveBeenCalledWith(id, "250.00");
     expect(result).toMatchObject({ merchantTxnId: id, status: "SUCCESS" });
     expect(Payment.update).toHaveBeenCalledWith(
       expect.objectContaining({ status: "SUCCESS" }),
@@ -145,16 +140,13 @@ test("a successful double-verification packet cannot override a pending SBI inqu
   const merchantId = "1000356";
   const previousMerchantId = process.env.SBI_MERCHANT_ID;
   process.env.SBI_MERCHANT_ID = merchantId;
-  transactionOrders.mockResolvedValue({
-    status: 1,
-    data: [{
+  bankQuery.mockResolvedValue({
       orderRefNumber: id,
       orderAmount: "250",
       currency: "INR",
       merchantId,
       orderStatus: "PENDING",
-    }],
-  });
+    });
 
   const response = [
     merchantId, "4560849246012", "SUCCESS", "IN", "INR", "Test User", id,
@@ -175,7 +167,82 @@ test("a successful double-verification packet cannot override a pending SBI inqu
 
 test("a delayed pending inquiry cannot regress a settled payment", async () => {
   Payment.findOne.mockResolvedValue({ status: "SUCCESS", amount: "250.00" });
-  transactionOrders.mockResolvedValue({ status: 1, data: [{ orderRefNumber: id, orderAmount: "250", currency: "INR", orderStatus: "PENDING" }] });
+  bankQuery.mockResolvedValue({ orderRefNumber: id, orderAmount: "250", currency: "INR", orderStatus: "PENDING" });
   await service.verifyTransactionWithBank(id);
   expect(Payment.update).not.toHaveBeenCalled();
+});
+
+test("SBI status query sends the documented queryRequest and parses the reply packet", async () => {
+  const previous = { mid: process.env.SBI_MERCHANT_ID, agg: process.env.SBI_AGGREGATOR_ID };
+  process.env.SBI_MERCHANT_ID = "1000356";
+  process.env.SBI_AGGREGATOR_ID = "SBIEPAY";
+  const packet = `1000356|4560849246012|SUCCESS|IN|INR|Test User|${id}|300|Payment Successful|SBIT|198949|2026-06-19 10:58:35|NB|10003562026061908848|1000356|8.50^1.53||||||||||`;
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue({ ok: true, text: async () => packet + "\n" });
+  try {
+    service.queryBankStatus.mockRestore?.();
+    const row = await service.queryBankStatus(id, "300");
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://epay.sbi.bank.in/payagg/statusQuery/getStatusQuery");
+    expect(Object.fromEntries(init.body)).toEqual({ queryRequest: `|1000356|${id}|300.00`, aggregatorId: "SBIEPAY", merchantId: "1000356" });
+    expect(row).toMatchObject({ orderRefNumber: id, orderAmount: "300", currency: "INR", merchantId: "1000356", orderStatus: "SUCCESS", bankReference: "4560849246012", payMode: "NB" });
+    expect(row.details).toEqual({
+      source: "SBI_STATUS_QUERY", sbiReference: "4560849246012", statusDescription: "Payment Successful", payMode: "NB",
+      bankCode: "SBIT", bankReferenceNumber: "198949", transactionDate: "2026-06-19 10:58:35", cin: "10003562026061908848",
+      serviceCharge: "8.50", gst: "1.53", totalCharges: "10.03",
+    });
+    expect(JSON.stringify(row.details)).not.toContain("Test User");
+  } finally {
+    fetchMock.mockRestore();
+    process.env.SBI_MERCHANT_ID = previous.mid;
+    process.env.SBI_AGGREGATOR_ID = previous.agg;
+    if (previous.mid === undefined) delete process.env.SBI_MERCHANT_ID;
+    if (previous.agg === undefined) delete process.env.SBI_AGGREGATOR_ID;
+  }
+});
+
+test("an unrecognised SBI status reply is rejected", async () => {
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue({ ok: true, text: async () => "<html>error</html>" });
+  try {
+    service.queryBankStatus.mockRestore?.();
+    await expect(service.queryBankStatus(id, "300")).rejects.toThrow("Unrecognised");
+  } finally { fetchMock.mockRestore(); }
+});
+
+test("verification stores the payment mode and bank references on the order", async () => {
+  bankQuery.mockResolvedValue({
+    orderRefNumber: id, orderAmount: "250", currency: "INR", orderStatus: "SUCCESS", bankReference: "5386708540212", payMode: "UPI",
+    details: { source: "SBI_STATUS_QUERY", sbiReference: "5386708540212", payMode: "UPI", bankReferenceNumber: "693266219974" },
+  });
+  await service.verifyTransactionWithBank(id);
+  const [values, options] = Payment.update.mock.calls[0];
+  expect(values).toMatchObject({ status: "SUCCESS", bankTxnId: "5386708540212", payment_mode: "UPI" });
+  expect(JSON.parse(values.gateway_response)).toMatchObject({ payMode: "UPI", bankReferenceNumber: "693266219974" });
+  expect(options).toEqual({ where: { merchantTxnId: id, status: "PENDING" } });
+});
+
+test("an already-settled order without bank details gets them filled in, status unchanged", async () => {
+  Payment.findOne.mockResolvedValue({ merchantTxnId: id, status: "SUCCESS", amount: "250.00", payment_mode: null });
+  bankQuery.mockResolvedValue({
+    orderRefNumber: id, orderAmount: "250", currency: "INR", orderStatus: "SUCCESS", payMode: "DC",
+    details: { source: "SBI_STATUS_QUERY", payMode: "DC" },
+  });
+  await service.verifyTransactionWithBank(id);
+  const [values, options] = Payment.update.mock.calls[0];
+  expect(values.status).toBeUndefined();
+  expect(values.payment_mode).toBe("DC");
+  expect(options).toEqual({ where: { merchantTxnId: id, status: "SUCCESS" } });
+});
+
+test("the receipt never asks the database for Aadhaar, DOB or address", async () => {
+  const db = require("../src/models");
+  db.AdmissionFeeDetail = { findOne: jest.fn().mockResolvedValue({ course: "BTECH" }) };
+  Payment.findOne.mockResolvedValue({ transaction_id: 7, merchantTxnId: id, payment_category: "ADMISSION", gateway_response: "not json" });
+  const receipt = await service.getReceipt(id);
+  const attributes = db.AdmissionFeeDetail.findOne.mock.calls[0][0].attributes;
+  expect(attributes).not.toEqual(expect.arrayContaining(["aadhar"]));
+  expect(attributes).not.toContain("dob");
+  expect(attributes).not.toContain("address");
+  expect(receipt).toMatchObject({ bank: null, detail: { course: "BTECH" } });
+  expect(receipt).not.toHaveProperty("transaction_id");
+  expect(receipt).not.toHaveProperty("gateway_response");
 });

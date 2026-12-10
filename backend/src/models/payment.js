@@ -56,6 +56,7 @@ module.exports = (sequelize, DataTypes) => {
     bankTxnId: { type: DataTypes.STRING(100) },
     payment_mode: { type: DataTypes.STRING(50) }, // DEBIT_CARD, UPI, etc - from gateway
     gateway_response: { type: DataTypes.TEXT }, // Full JSON response for audit
+    remarks: { type: DataTypes.STRING(255) }, // what was paid for (course + batch, hostel room, challan purpose)
 
     // Timestamps handled by Sequelize (createdAt, updatedAt)
   }, {

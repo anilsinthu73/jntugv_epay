@@ -51,7 +51,6 @@ test("a bank-encrypted double-verification packet decrypts and parses to the ord
   process.env.SBI_ENCRYPTION_KEY = key;
   try {
     jest.doMock("../src/models", () => ({ Payment: {}, sequelize: {} }));
-    jest.doMock("epay_nodejs_sdk", () => ({ SBIEPayClient: jest.fn() }));
     const service = require("../src/services/paymentService");
     const packet = "1000356|4560849246012|SUCCESS|IN|INR|Test User|JNTUGV1781846903180|300|Payment Successful|SBIT|198949|2026-06-19 10:58:35|NB|10003562026061908848|1000356|8.50^1.53||||||||||";
     const decoded = await service.decodeReturnPayload(bank.encrypt(packet, key));
