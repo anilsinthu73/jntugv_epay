@@ -13,18 +13,9 @@ const isAcademicYear = v => {
 // Words that forms used to send when a value was unknown; never store them as data.
 const PLACEHOLDER = /^(unknown|n\/?a|null|undefined|-+)$/i;
 
-// Exam fee schedule (authoritative). Must equal feeChart in frontend/src/pages/forms/ExamFeeForm.jsx.
-const EXAMINATION_FEES = Object.freeze({
-    REGULAR: 750,
-    SUPPLEMENTARY: 360,
-    REVALUATION: 1000,
-    RC: 300,
-    SHORT_MEMO: 50,
-    SPECIAL_SUPPLY: 950,
-});
-
-// Certificate fee schedule (authoritative). Must equal certFees in
-// frontend/src/pages/forms/CertificatesForm.jsx. Confirm amounts with the Examination branch / Finance.
+// Certificate fee schedule (authoritative). Degree certificates are applied for on the examination
+// portal (exams.jntugv.edu.in), which must send exactly these amounts; see docs/partner-integration.md.
+// Confirm amounts with the Examination branch / Finance.
 const CERTIFICATE_FEES = Object.freeze({
     OD_Post_Conv: 1500,
     OD_Pre_Conv: 3500,
@@ -45,7 +36,7 @@ const PaymentInitiateSchema = z.object({
       .pipe(z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/, "Enter a valid INR amount"))
       .transform(Number).pipe(z.number().positive()),
     payment_category: z.enum([
-        "UNIVERSITY_EXAMINATION",
+        // Examination fees are not collected through this portal.
         "PHD_FEE",
         "CERTIFICATE",
         "PGCP_COURSE",
@@ -72,7 +63,7 @@ const PaymentInitiateSchema = z.object({
     roll_number: text(50),
 
     // Category-specific details (fee detail tables)
-    payment_subtype: text(100), // exam_type, certificate_type, affiliation_type
+    payment_subtype: text(100), // certificate_type, affiliation_type, admission entry
     remarks: text(255),
     department: text(255),
     fee_type: text(255),
@@ -91,28 +82,6 @@ const PaymentInitiateSchema = z.object({
 
     for (const field of ["college_code", "college_name", "branch_code", "branch_name", "course", "branch", "year", "semester"]) {
         if (data[field] && PLACEHOLDER.test(data[field])) issue(field, `Enter a real ${field.replace("_", " ")} or leave it out`);
-    }
-
-    if (data.payment_category === "UNIVERSITY_EXAMINATION") {
-        const programme = PROGRAMMES[data.course];
-        if (!programme || programme.examYears < 1) {
-            issue("course", "Select a valid programme for the examination");
-        } else {
-            if (!ROMAN.slice(0, programme.examYears).includes(data.year)) {
-                issue("year", `${programme.name} examinations are held for years I to ${ROMAN[programme.examYears - 1]} only`);
-            }
-            if (programme.scheme === "semester" && !["I", "II"].includes(data.semester)) {
-                issue("semester", "Select semester I or II");
-            }
-            if (programme.scheme === "annual" && data.semester) {
-                issue("semester", `${programme.name} follows the annual scheme; do not select a semester`);
-            }
-        }
-        if (!Object.hasOwn(EXAMINATION_FEES, data.payment_subtype)) {
-            issue("payment_subtype", "Select a valid examination fee type");
-        } else if (data.amount !== EXAMINATION_FEES[data.payment_subtype]) {
-            issue("amount", "Examination fee does not match the selected fee type");
-        }
     }
 
     if (data.payment_category === "ADMISSION") {
@@ -156,7 +125,6 @@ const PaymentInitiateSchema = z.object({
 }).transform(data => {
     // Store canonical values only.
     const programme = PROGRAMMES[data.course];
-    if (data.payment_category === "UNIVERSITY_EXAMINATION" && programme?.scheme === "annual") data.semester = undefined;
     if (data.payment_category === "ADMISSION" && programme) {
         const entry = data.payment_subtype === "LATERAL" ? "LATERAL" : "REGULAR";
         data.payment_subtype = entry;
@@ -165,4 +133,12 @@ const PaymentInitiateSchema = z.object({
     return data;
 });
 
-module.exports = { PaymentInitiateSchema, EXAMINATION_FEES, CERTIFICATE_FEES, CATALOG, isAcademicYear };
+// Extra fields a partner portal sends with a signed request (see utils/partnerAuth.js).
+const PartnerFieldsSchema = z.object({
+    // The partner's own application / order number, echoed back in the signed result.
+    partner_ref: z.string().trim().regex(/^[A-Za-z0-9._\/-]{1,64}$/, "partner_ref: 1-64 letters, digits or . _ / -"),
+    // Where to send the student after payment; must be HTTPS on the partner's registered origin.
+    return_url: z.string().trim().url().max(255),
+});
+
+module.exports = { PaymentInitiateSchema, PartnerFieldsSchema, CERTIFICATE_FEES, CATALOG, isAcademicYear };

@@ -11,7 +11,7 @@ module.exports = (sequelize, DataTypes) => {
       unique: true,
     },
     payment_category: {
-      type: DataTypes.STRING(50), // UNIVERSITY_EXAMINATION, PHD_FEE, CERTIFICATE
+      type: DataTypes.STRING(50), // CERTIFICATE, PHD_FEE, ADMISSION … (older rows: UNIVERSITY_EXAMINATION)
       allowNull: false,
     },
     payment_type: {
@@ -58,10 +58,16 @@ module.exports = (sequelize, DataTypes) => {
     gateway_response: { type: DataTypes.TEXT }, // Full JSON response for audit
     remarks: { type: DataTypes.STRING(255) }, // what was paid for (course + batch, hostel room, challan purpose)
 
+    // Orders started by a partner portal (e.g. EXAMS = exams.jntugv.edu.in); null for this portal's own forms.
+    partner_id: { type: DataTypes.STRING(32) },
+    partner_ref: { type: DataTypes.STRING(64) },        // the partner's application / order number
+    partner_return_url: { type: DataTypes.STRING(255) }, // where the student is sent after payment
+
     // Timestamps handled by Sequelize (createdAt, updatedAt)
   }, {
     tableName: 'payments',
-    timestamps: true
+    timestamps: true,
+    indexes: [{ fields: ["partner_id", "partner_ref"] }]
   });
 
   return Payment;

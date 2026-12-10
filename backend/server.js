@@ -45,7 +45,8 @@ app.use(helmet({
   }
 }));
 app.disable("x-powered-by");
-app.use(bodyParser.json({ limit: "32kb" }));
+// Keep the exact request bytes: partner portals sign the raw JSON body (src/utils/partnerAuth.js).
+app.use(bodyParser.json({ limit: "32kb", verify: (req, res, buf) => { req.rawBody = buf; } }));
 app.use(bodyParser.urlencoded({ extended: true, limit: "32kb" }));
 if (process.env.NODE_ENV !== "production") app.use(require("morgan")(":method :status :response-time ms"));
 

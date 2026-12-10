@@ -174,7 +174,8 @@ async function buildReturnPayload(decrypted, encryptedPayload) {
       orderAmount: parsed.amount
     },
     paymentInfo: {
-      paymentRefNumber: parsed.bankReferenceNumber || parsed.sbiePayRefId || parsed.atrn,
+      // ATRN (SBI ePay transaction reference) is the payment's verification number; the bank reference is the payer bank's own.
+      paymentRefNumber: parsed.atrn || parsed.sbiePayRefId || parsed.bankReferenceNumber,
       orderAmount: parsed.amount
     },
     parsed,
@@ -182,58 +183,65 @@ async function buildReturnPayload(decrypted, encryptedPayload) {
   };
 }
 
-exports.initiate = async (data) => {
-  const feeSplit = feeInstruction(data); //50|
+// SBI AggregatorHostedListener form for an order. Everything SBI needs (amount, return URLs, order no.,
+// paymode…) travels only inside the encrypted EncryptTrans string; the form carries just
+// EncryptTrans, MultiAccountInstructionDtls (unless SBI_SEND_MULTI_ACCOUNT=false) and merchIdVal.
+function buildGatewayForm(order) {
+  const merchantTxnId = order.merchantTxnId;
+  const amount = String(Number(order.amount));
+  const feeSplit = feeInstruction({ payment_category: order.payment_category, course: order.course, amount });
 
+  const merchantId = process.env.SBI_MERCHANT_ID;
+  const aggregatorId = process.env.SBI_AGGREGATOR_ID || "SBIEPAY";
+  const operatingMode = process.env.SBI_OPERATING_MODE || "DOM";
+  const merchantCountry = process.env.SBI_MERCHANT_COUNTRY || "IN";
+  const merchantCurrency = process.env.SBI_MERCHANT_CURRENCY || "INR";
+  const otherDetail = order.student_name || "NA";
+
+  // SBI sends encrypted browser responses to these URLs. Route through the backend
+  // first so we can decrypt, verify, and then redirect to the correct page.
+  const returnUrl = process.env.RETURN_URL;
+  const successUrl = deriveSbiReturnUrl(returnUrl, "success");
+  const failUrl = deriveSbiReturnUrl(returnUrl, "failure");
+
+  const merchantCustomerId = process.env.SBI_MERCHANT_CUSTOMER_ID || "2";
+  const paymode = process.env.SBI_PAYMODE || "NB";
+  const accessMedium = process.env.SBI_ACCESS_MEDIUM || "ONLINE";
+  const transactionSource = process.env.SBI_TRANSACTION_SOURCE || "ONLINE";
+
+  // Pipe-separated request string in the order of the bank's sample code (14 fields).
+  const singleRequest = `${merchantId}|${operatingMode}|${merchantCountry}|${merchantCurrency}|${amount}|${otherDetail}|${successUrl}|${failUrl}|${aggregatorId}|${merchantTxnId}|${merchantCustomerId}|${paymode}|${accessMedium}|${transactionSource}`;
+  // AES-128-CBC exactly as in the bank-supplied SBIChecksum sample (see utils/encryptor.js)
+  const encryptionKey = hostedFormKey();
+  const decryptFn = (c, k) => aes.decrypt(c, k);
+  const encryptTrans = aes.encrypt(singleRequest, encryptionKey);
+  logEncrypt({ merchantTxnId, field: "EncryptTrans", plaintext: singleRequest, ciphertext: encryptTrans, key: encryptionKey, decryptFn, maskIndexes: [5] });
+
+  // SBI_SEND_MULTI_ACCOUNT=false omits MultiAccountInstructionDtls; SBI then settles to the primary account.
+  const sendMultiAccount = process.env.SBI_SEND_MULTI_ACCOUNT !== "false";
+  const fields = { EncryptTrans: encryptTrans, merchIdVal: merchantId };
+  if (sendMultiAccount) {
+    fields.MultiAccountInstructionDtls = aes.encrypt(feeSplit, encryptionKey);
+    logEncrypt({ merchantTxnId, field: "MultiAccountInstructionDtls", plaintext: feeSplit, ciphertext: fields.MultiAccountInstructionDtls, key: encryptionKey, decryptFn });
+  }
+
+  return {
+    action: "https://epay.sbi.bank.in/secure/AggregatorHostedListener",
+    method: "POST",
+    merchantTxnId,
+    fields: sendMultiAccount
+      ? { EncryptTrans: fields.EncryptTrans, MultiAccountInstructionDtls: fields.MultiAccountInstructionDtls, merchIdVal: merchantId }
+      : fields,
+  };
+}
+
+// Save the order and its category detail row. `partner` is set for orders started by a partner portal.
+async function createOrder(data, partner) {
+  // Fails early (FEE_SETTLEMENT_UNAVAILABLE) when the fee's settlement account is not configured.
+  feeInstruction(data);
   const merchantTxnId = "JNTUGV" + randomBytes(12).toString("hex");
 
-  const returnUrl = process.env.RETURN_URL;
-
-  try {
-
-    const merchantId = process.env.SBI_MERCHANT_ID;
-    const aggregatorId = process.env.SBI_AGGREGATOR_ID || "SBIEPAY";
-
-    const operatingMode = process.env.SBI_OPERATING_MODE || "DOM";
-    const merchantCountry = process.env.SBI_MERCHANT_COUNTRY || "IN";
-    const merchantCurrency = process.env.SBI_MERCHANT_CURRENCY || "INR";
-    const TotalDueAmount = String(data.amount);
-    const Otherdetail = data.student_name || "NA";
-
-    // SBI sends encrypted browser responses to these URLs. Route through the backend
-    // first so we can decrypt, store, and then redirect to the correct client page.
-    const successUrl = deriveSbiReturnUrl(returnUrl, "success");
-    const failUrl = deriveSbiReturnUrl(returnUrl, "failure");
-
-    const merchantOrderNo = merchantTxnId;
-    const merchantCustomerId = process.env.SBI_MERCHANT_CUSTOMER_ID || "2";
-    const paymode = process.env.SBI_PAYMODE || "NB";
-    const accessMedium = process.env.SBI_ACCESS_MEDIUM || "ONLINE";
-    const transactionSource = process.env.SBI_TRANSACTION_SOURCE || "ONLINE";
-
-    // Build the pipe-separated singleRequest string as per Bank Shared Code
-    const singleRequest = `${merchantId}|${operatingMode}|${merchantCountry}|${merchantCurrency}|${TotalDueAmount}|${Otherdetail}|${successUrl}|${failUrl}|${aggregatorId}|${merchantOrderNo}|${merchantCustomerId}|${paymode}|${accessMedium}|${transactionSource}`;
-    // Multi-account settlement instruction built server-side: amount|INR|settlementCode
-    const multiAccountsStr = feeSplit;
-    // AES-128-CBC exactly as in the bank-supplied SBIChecksum sample (see utils/encryptor.js)
-    const encryptionKey = hostedFormKey();
-    const encryptTrans = aes.encrypt(singleRequest, encryptionKey);
-    // SBI_SEND_MULTI_ACCOUNT=false omits MultiAccountInstructionDtls (as in the bank's own sample form);
-    // SBI then settles to the merchant's primary account. Default: send it.
-    const sendMultiAccount = process.env.SBI_SEND_MULTI_ACCOUNT !== "false";
-    const decryptFn = (c, k) => aes.decrypt(c, k);
-    logEncrypt({ merchantTxnId, field: "EncryptTrans", plaintext: singleRequest, ciphertext: encryptTrans, key: encryptionKey, decryptFn, maskIndexes: [5] });
-    let encryptMAId = null;
-    if (sendMultiAccount) {
-      encryptMAId = aes.encrypt(multiAccountsStr, encryptionKey);
-      logEncrypt({ merchantTxnId, field: "MultiAccountInstructionDtls", plaintext: multiAccountsStr, ciphertext: encryptMAId, key: encryptionKey, decryptFn });
-    }
-
-    const actionUrl = "https://epay.sbi.bank.in/secure/AggregatorHostedListener";
-
-
-    await db.sequelize.transaction(async transaction => {
-    /* Create Base Payment Record */
+  await db.sequelize.transaction(async transaction => {
     const payment = await Payment.create({
       merchantTxnId,
       student_roll: data.student_roll,
@@ -253,19 +261,13 @@ exports.initiate = async (data) => {
       payment_category: data.payment_category,
       remarks: data.remarks ? String(data.remarks).slice(0, 255) : null,
       amount: data.amount,
-      status: "INITIATED"
+      status: "INITIATED",
+      partner_id: partner ? partner.id : null,
+      partner_ref: partner ? partner.ref : null,
+      partner_return_url: partner ? partner.returnUrl : null,
     }, { transaction });
 
-    /* Create Specific Fee Details based on Category/Type */
-    if (data.payment_category === "UNIVERSITY_EXAMINATION") {
-      await db.ExamFeeDetail.create({
-        paymentId: payment.transaction_id,
-        semester: data.semester,
-        year: data.year,
-        exam_type: data.payment_subtype, // REGULAR, SUPPLEMENTARY etc
-        description: data.remarks
-      }, { transaction });
-    } else if (data.payment_category === "PHD_FEE") {
+    if (data.payment_category === "PHD_FEE") {
       await db.PhdFeeDetail.create({
         paymentId: payment.transaction_id,
         department: data.department,
@@ -284,7 +286,7 @@ exports.initiate = async (data) => {
     } else if (data.payment_category === "ADMISSION") {
       await db.AdmissionFeeDetail.create({
         paymentId: payment.transaction_id,
-        admission_ref: data.student_roll, // "NEW_ADMISSION" or similar
+        admission_ref: data.student_roll,
         course: data.course,
         branch: data.branch,
         category: data.category,
@@ -303,28 +305,70 @@ exports.initiate = async (data) => {
         description: data.remarks
       }, { transaction });
     }
-    });
+  });
 
-    return {
-      action: actionUrl,
-      method: "POST",
-      merchantTxnId,
-      // SBI AggregatorHostedListener parameters: EncryptTrans, MultiAccountInstructionDtls
-      // (unless SBI_SEND_MULTI_ACCOUNT=false) and merchIdVal. All request details (amount, return URLs,
-      // order no., paymode, etc.) travel only inside the encrypted EncryptTrans string.
-      fields: sendMultiAccount
-        ? { EncryptTrans: encryptTrans, MultiAccountInstructionDtls: encryptMAId, merchIdVal: merchantId }
-        : { EncryptTrans: encryptTrans, merchIdVal: merchantId }
-    };
+  return merchantTxnId;
+}
 
+// Order from this portal's own forms: save it and return the SBI form for the browser to post.
+exports.initiate = async (data) => {
+  try {
+    const merchantTxnId = await createOrder(data, null);
+    return buildGatewayForm({ ...data, merchantTxnId });
   } catch (error) {
-    logger.error("payment.hosted_form.failed", {
-      errorName: error.name,
-      errorCode: error.code,
-    });
+    logger.error("payment.hosted_form.failed", { errorName: error.name, errorCode: error.code });
     throw error;
   }
 };
+
+// Order from a partner portal (signed server-to-server request). A certificate already paid for under the
+// same partner_ref is not charged again. The student's browser is sent to checkout_url on this portal.
+exports.initiatePartner = async (data, partner) => {
+  const paid = await Payment.findOne({
+    where: { partner_id: partner.id, partner_ref: partner.ref, status: "SUCCESS" },
+    attributes: ["merchantTxnId"],
+  });
+  if (paid) {
+    const error = new Error("This application has already been paid for.");
+    error.code = "ALREADY_PAID";
+    error.merchantTxnId = paid.merchantTxnId;
+    throw error;
+  }
+  const merchantTxnId = await createOrder(data, partner);
+  return { merchantTxnId };
+};
+
+// Payment page for a partner order: the SBI form plus what the student is paying for.
+exports.checkout = async merchantTxnId => {
+  const order = await Payment.findOne({ where: { merchantTxnId }, raw: true });
+  if (!order || !order.partner_id) return null;
+  const summary = {
+    merchantTxnId,
+    status: order.status,
+    amount: order.amount,
+    student_name: order.student_name,
+    student_roll: order.student_roll,
+    course: order.course,
+    payment_category: order.payment_category,
+    payment_type: order.payment_type,
+    remarks: order.remarks,
+    partner_id: order.partner_id,
+    partner_ref: order.partner_ref,
+  };
+  if (order.payment_category === "CERTIFICATE") {
+    const detail = await db.CertificateFeeDetail.findOne({ where: { paymentId: order.transaction_id }, attributes: ["certificate_type"], raw: true });
+    summary.certificate_type = detail?.certificate_type || null;
+  }
+  if (order.status !== "INITIATED") return { summary, gateway: null };
+  return { summary, gateway: buildGatewayForm(order) };
+};
+
+// Partner fields of an order, used to send the student back with a signed result.
+exports.getPartnerOrder = merchantTxnId => Payment.findOne({
+  where: { merchantTxnId },
+  attributes: ["merchantTxnId", "partner_id", "partner_ref", "partner_return_url", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "updatedAt"],
+  raw: true,
+});
 
 exports.callback = async (body) => {
   let callbackBody = body || {};

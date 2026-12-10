@@ -45,14 +45,14 @@ test.each(["HOSTEL_FEE", "AFFILIATION", "OTHER_FEE"])(
   },
 );
 
-test("examination account uses the approved SBI unique identifier and ignores client settlement overrides", () => {
+test("degree certificates settle to the examination account and ignore client settlement overrides", () => {
   const previous = process.env.SBI_SETTLEMENT_EXAMS;
   process.env.SBI_SETTLEMENT_EXAMS = "1234567890";
   try {
     expect(
       feeInstruction({
-        payment_category: "UNIVERSITY_EXAMINATION",
-        course: "B.Tech",
+        payment_category: "CERTIFICATE",
+        course: "BTECH",
         amount: "250.00",
         multiAccountInstructionDtls: "250.00|INR|untrusted",
       }),
@@ -63,18 +63,9 @@ test("examination account uses the approved SBI unique identifier and ignores cl
   }
 });
 
-test.each([["BPHARM", "BPHARM_EXAMS"], ["B.Pharmacy", "BPHARM_EXAMS"], ["MPHARM", "EXAMS"], ["BTECH", "EXAMS"]])(
-  "%s examinations settle to the %s account", (course, key) => {
-    const saved = { ...process.env };
-    process.env.SBI_SETTLEMENT_EXAMS = "111";
-    process.env.SBI_SETTLEMENT_BPHARM_EXAMS = "222";
-    try {
-      const expected = key === "BPHARM_EXAMS" ? "222" : "111";
-      expect(feeInstruction({ payment_category: "UNIVERSITY_EXAMINATION", course, amount: "7" })).toBe(`7|INR|${expected}`);
-    } finally {
-      process.env = saved;
-    }
-  });
+test("examination fees have no settlement route", () => {
+  expect(() => feeInstruction({ payment_category: "UNIVERSITY_EXAMINATION", course: "BTECH", amount: "7" })).toThrow("Unsupported");
+});
 
 test("encryption key is read from SBI_ENCRYPTION_KEY only", () => {
   expect(hostedFormKey({ SBI_ENCRYPTION_KEY: " mek-value-0123456789 " })).toBe("mek-value-0123456789");

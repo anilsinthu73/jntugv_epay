@@ -373,6 +373,13 @@ img, svg { display: block; max-width: 100%; }
 .receipt-amount { margin-left: auto; text-align: right; }
 .receipt-amount small { display: block; color: var(--muted); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
 .receipt-amount b { color: var(--navy-900); font-family: var(--serif); font-size: clamp(1.5rem, 4vw, 2.1rem); }
+.receipt-keyrefs { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: .75rem; padding: 1rem clamp(1.25rem, 4vw, 2.25rem) 0; }
+.receipt-keyrefs > div { padding: .7rem .9rem; border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.receipt-keyrefs small { display: block; color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.receipt-keyrefs b { display: block; margin-top: .2rem; color: var(--navy-900); font-size: 1.05rem; overflow-wrap: anywhere; }
+.receipt-keyrefs span { display: block; margin-top: .15rem; color: var(--muted); font-size: .78rem; }
+.receipt-keyrefs .receipt-atrn { border: 2px solid var(--navy-800); background: var(--navy-50); }
+.receipt-keyrefs .receipt-atrn b { font-size: 1.35rem; letter-spacing: .04em; }
 .receipt-table { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; padding: .75rem clamp(1.25rem, 4vw, 2.25rem) 1.5rem; }
 .receipt-table > div { padding: .85rem 0; border-bottom: 1px solid var(--line); }
 .receipt-table > div:nth-child(odd) { padding-right: 1.5rem; }
@@ -427,6 +434,7 @@ img, svg { display: block; max-width: 100%; }
   .receipt-doc-title { margin-left: 0; text-align: left; }
   .receipt-status { flex-wrap: wrap; }
   .receipt-amount { margin-left: 0; text-align: left; }
+  .receipt-keyrefs { grid-template-columns: 1fr; }
   .sheet { border-inline: 0; border-radius: 0; }
 }
 
@@ -467,16 +475,43 @@ img, svg { display: block; max-width: 100%; }
   .receipt-actions .btn { flex: 1 1 100%; }
 }
 
-/* ---------- Print: only the receipt document ---------- */
+/* ---------- Print: only the receipt, on ONE A4 page ----------
+   Sized in pt/mm so every receipt (all categories and states) fits A4 portrait with 10 mm margins:
+   277 mm of printable height; the fullest receipt uses about 230 mm. */
 @media print {
-  @page { size: A4 portrait; margin: 12mm; }
-  body { background: #fff !important; }
+  @page { size: A4 portrait; margin: 10mm; }
+  html { font-size: 8.5pt; }
+  html, body { background: #fff !important; }
+  body * { visibility: hidden; }
+  .receipt-doc, .receipt-doc * { visibility: visible; }
   .gov-strip, .masthead, .site-footer, .trust-band, .drawer, .receipt-actions, .receipt-help, .skip-link { display: none !important; }
-  .main { padding: 0 !important; }
-  .receipt-doc { border: 1px solid #999 !important; box-shadow: none !important; }
-  .receipt-status, .receipt-foot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .receipt-amounts th, .receipt-section h3 { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .receipt-section, .receipt-amounts { break-inside: avoid; }
-  .receipt-table { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-  .receipt-table > div { padding: .45rem 0; }
+  .main, .shell, .container { margin: 0 !important; padding: 0 !important; max-width: none !important; }
+  .receipt { max-width: none; margin: 0; }
+  .receipt-doc { position: absolute; top: 0; left: 0; width: 190mm; max-height: 277mm; overflow: hidden;
+    border: .3mm solid #888 !important; border-radius: 2mm; box-shadow: none !important; break-inside: avoid; }
+  .receipt-doc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .receipt-letterhead { gap: 4mm; padding: 4mm 6mm; }
+  .receipt-letterhead img { width: 15mm; height: 15mm; }
+  .receipt-letterhead h2 { font-size: 12pt; }
+  .receipt-letterhead p, .receipt-doc-title span { font-size: 8pt; }
+  .receipt-doc-title b { font-size: 11pt; }
+  .receipt-status { gap: 3mm; padding: 3mm 6mm; }
+  .receipt-status .icon { width: 7mm; height: 7mm; }
+  .receipt-status h1 { font-size: 13pt; }
+  .receipt-status p { font-size: 8.5pt; }
+  .receipt-amount b { font-size: 15pt; }
+  .receipt-keyrefs { gap: 3mm; padding: 3mm 6mm 0; }
+  .receipt-keyrefs > div { padding: 2mm 3mm; }
+  .receipt-keyrefs .receipt-atrn b { font-size: 13pt; }
+  .receipt-section { padding: 0 6mm; break-inside: avoid; }
+  .receipt-section h3 { margin: 3mm 0 0; padding-bottom: 1mm; font-size: 9.5pt; }
+  .receipt-table, .receipt-section .receipt-table { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; padding: 0; }
+  .receipt-table > div { padding: 1.5mm 3mm 1.5mm 0 !important; }
+  .receipt-table dt { font-size: 7pt; }
+  .receipt-table dd { font-size: 8.5pt; }
+  .receipt-sub { font-size: 7pt; }
+  .receipt-amounts { width: calc(100% - 12mm); margin: 2mm 6mm 3mm !important; font-size: 8.5pt; break-inside: avoid; }
+  .receipt-amounts th, .receipt-amounts td { padding: 1.3mm 3mm; }
+  .receipt-amounts .receipt-total th, .receipt-amounts .receipt-total td { font-size: 9.5pt; }
+  .receipt-foot { padding: 2.5mm 6mm; font-size: 7.5pt; }
 }

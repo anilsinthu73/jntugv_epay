@@ -8,6 +8,9 @@ const { rateLimit } = require("../middleware/rateLimit");
 const initiateLimit = rateLimit({ name: "initiate", windowMs: 10 * 60 * 1000, max: 60 });
 const bankNotifyLimit = rateLimit({ name: "bank_notify", windowMs: 60 * 1000, max: 300 });
 const readLimit = rateLimit({ name: "status", windowMs: 60 * 1000, max: 120 });
+// A partner portal's server sends every student's request from one address, so it gets its own, larger budget.
+const partnerLimit = rateLimit({ name: "partner", windowMs: 60 * 1000, max: 600 });
+const initiateLimits = (req, res, next) => (req.get("X-Partner-Id") ? partnerLimit : initiateLimit)(req, res, next);
 router.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
@@ -18,7 +21,9 @@ function requireLivePayments(req, res, next) {
   return res.status(503).json({ error: "Payments are temporarily unavailable.", code: "PAYMENTS_UNAVAILABLE" });
 }
 
-router.post("/initiate", initiateLimit, requireLivePayments, paymentController.initiatePayment);
+router.post("/initiate", initiateLimits, requireLivePayments, paymentController.initiatePayment);
+router.get("/checkout/:token", readLimit, requireLivePayments, paymentController.checkout);
+router.get("/partner/status/:merchantTxnId", partnerLimit, paymentController.partnerStatus);
 router.get("/initiate", (req, res) => res.set("Allow", "POST").status(405).json({ error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }));
 router.post("/callback", bankNotifyLimit, paymentController.callbackHandler);
 router.post("/sbipush-response", bankNotifyLimit, paymentController.callbackHandler);

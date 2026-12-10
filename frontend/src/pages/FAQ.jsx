@@ -5,7 +5,11 @@ export function FAQ() {
   const faqs = [
     {
       q: "What is the JNTU-GV Unified Payments Portal?",
-      a: "It is the official online platform for paying Examination Fees, Certificate Fees, Admissions, Ph.D. Fees, Affiliation Fees, and Direct Challans through a secure SBI-powered system."
+      a: "It is the official online platform for paying admission, Ph.D., certificate course, affiliation, hostel and other University fees, and direct challans, through SBI ePay."
+    },
+    {
+      q: "How do I pay examination or degree certificate fees?",
+      a: "Examination fees are handled by the Examination branch, and degree certificates (OD, PC, CMM, migration, transcripts) are applied for on exams.jntugv.edu.in. For certificates, that portal sends you to this portal to pay with SBI ePay and brings you back automatically afterwards."
     },
     {
       q: "Which payment methods are supported?",

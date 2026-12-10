@@ -7,8 +7,8 @@ import { PortalLayout } from "./layouts/PortalLayout";
 // Pages
 import { VerifiedReceipt } from "./pages/VerifiedReceipt";
 import { Home } from "./pages/Home";
-import { ExamFeeForm } from "./pages/forms/ExamFeeForm";
-import { CertificatesForm } from "./pages/forms/CertificatesForm";
+import { Checkout } from "./pages/Checkout";
+import { ExamsPortalNotice } from "./pages/ExamsPortalNotice";
 import { CertificateCoursesIndex, CertificateCourseForm } from "./pages/forms/CertificateCourses";
 import { AdmissionsForm } from "./pages/forms/AdmissionsForm";
 import { AffiliationForm } from "./pages/forms/AffiliationForm";
@@ -35,15 +35,12 @@ import { Maintenance500 } from "./pages/system/Maintenance500";
 import { ServerDown } from "./pages/system/ServerDown";
 
 const feeRoutes = [
-  ["exam-fee", ExamFeeForm],
-  ["certificates", CertificatesForm],
   ["hostels", HostelsForm],
   ["admissions", AdmissionsForm],
   ["affiliation", AffiliationForm],
   ["challan", ChallanForm],
   ["phd-fee", PhDFeeForm],
   ["bpharm-admissions", AdmissionsForm, true],
-  ["bpharm-examinations", ExamFeeForm, true],
 ];
 
 export default function App() {
@@ -58,6 +55,12 @@ export default function App() {
         {feeRoutes.map(([path, Form, pharmacy = false]) => (
           <Route key={path} path={path} element={<Form key={path} pharmacy={pharmacy} />} />
         ))}
+        {/* Examination and degree-certificate fees are applied for on exams.jntugv.edu.in. */}
+        <Route path="/exam-fee" element={<ExamsPortalNotice />} />
+        <Route path="/bpharm-examinations" element={<ExamsPortalNotice />} />
+        <Route path="/certificates" element={<ExamsPortalNotice certificates />} />
+        {/* Payment page for orders started on a partner portal (signed checkout link). */}
+        <Route path="/pay/:token" element={<Checkout />} />
         <Route path="/certificate-courses" element={<CertificateCoursesIndex />} />
         <Route path="/certificate-courses/:slug" element={<CertificateCourseForm />} />
         <Route path="/pgcp" element={<Navigate to="/certificate-courses" replace />} />

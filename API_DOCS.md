@@ -13,6 +13,12 @@ Every `/api/payment` response carries `Cache-Control: no-store`.
 | `POST /callback`, `POST /sbipush-response` | Server-to-server push from SBI. Triggers the same bank inquiry; the pushed status is never trusted on its own. |
 | `GET /status/:merchantTxnId`, `GET /payment-response/:merchantTxnId` | Requires the matching receipt cookie (`403` otherwise). Returns `merchantTxnId, status, amount, payment_category, createdAt, bankTxnId`. |
 | `GET /history/:studentRoll` | Retired. Always `403`. |
+| `POST /initiate` with `X-Partner-Id` | Signed server-to-server request from a partner portal (today only `EXAMS`, for `CERTIFICATE`). Returns `201 { merchantTxnId, partner_ref, amount, checkout_url, expires_at }`; no SBI fields. `409 ALREADY_PAID` if the `partner_ref` is already paid. Separate rate limit (600/min). Full contract: [docs/partner-integration.md](docs/partner-integration.md). |
+| `GET /checkout/:token` | Used by the `/pay/:token` page. Valid 15-minute link → `{ summary, gateway }` (gateway `null` once the order is closed) and sets the receipt cookie; `410 CHECKOUT_EXPIRED`, `404 CHECKOUT_INVALID`. |
+| `GET /partner/status/:merchantTxnId` | Signed. The partner's own order only (`404` otherwise); open orders are re-checked with SBI. |
+
+Partner orders return the student to the partner's `return_url` (HTTPS on its registered origin) with a signed
+result instead of this portal's receipt page. `CERTIFICATE` is refused from the public form (`403 PARTNER_ONLY`).
 
 ## `/api/system`
 
@@ -35,7 +41,7 @@ The double-verification response format is documented in [docs/bank/double-verif
 
 A failed inquiry does not settle the order. Reconcile unresolved orders with Finance before asking the payer to retry.
 
-## Programmes, examinations and certificate courses
+## Programmes and certificate courses
 
 `backend/src/config/programmes.json` is the single source of truth. The server validates every payment against it,
 and the frontend bundles the same file, so the forms only offer accepted values. Edit it there, then run
@@ -54,11 +60,12 @@ and the frontend bundles the same file, so the forms only offer accepted values.
 | `PHD` | Ph.D. | — | semester | via the Ph.D. fee page | — |
 
 Rules enforced by `POST /api/payment/initiate`:
-- `UNIVERSITY_EXAMINATION`: `course` is a code above, `year` within its exam years, `semester` `I`/`II` for
-  semester-scheme programmes and absent for annual-scheme ones; one fee table applies to all programmes.
+- Examination fees (`UNIVERSITY_EXAMINATION`) are not accepted: they are handled by the Examination branch.
+  Older orders of that category still show on their receipts.
 - `ADMISSION`: any code except `PHD`; `payment_subtype` `REGULAR` (year I) or `LATERAL` (year II, B.Tech/B.Pharm only).
   The server stores the year itself. The amount is the one in the admission notice.
-- `CERTIFICATE`: `course` is the programme studied; the document must be issued for it (no CMM for Ph.D.).
+- `CERTIFICATE`: only from the examination portal (signed partner request); `course` is the programme studied,
+  the document must be issued for it (no CMM for Ph.D.) and the amount must match the certificate fee.
 - `PGCP_COURSE` (certificate courses): `course` is a `certificateCourses` code and `year` the batch, e.g. `2026-27`.
   Each course has its own page at `/certificate-courses/<slug>`.
 - Placeholder values such as `UNKNOWN` or `N/A` are rejected in college, branch, course, year and semester fields.

@@ -3,9 +3,8 @@ function settlementKey(category, course = "") {
   // Only B.Pharm uses the pharmacy settlement accounts (catalog code BPHARM; older orders stored "B.Pharmacy").
   const pharmacy = ["BPHARM", "BPHARMACY"].includes(String(course).toUpperCase().replace(/[.\s-]/g, ""));
   if (category === "ADMISSION") return pharmacy ? "BPHARM_ADMISSIONS" : "ADMISSIONS";
-  if (category === "UNIVERSITY_EXAMINATION") return pharmacy ? "BPHARM_EXAMS" : "EXAMS";
   if (category === "PHD_FEE") return "RESEARCH";
-  if (category === "CERTIFICATE") return "EXAMS";
+  if (category === "CERTIFICATE") return "EXAMS"; // degree certificates settle to the Examination account
   if (category === "PGCP_COURSE") return "PGCP";
   if (category === "HOSTEL_FEE") return "HOSTELS";
   if (category === "AFFILIATION") return "AFFILIATION";

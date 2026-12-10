@@ -67,6 +67,15 @@ export async function initiatePayment(payload) {
   return payment;
 }
 
+// Payment page for an order started on a partner portal (e.g. a degree certificate on exams.jntugv.edu.in).
+// Returns { summary, gateway } — gateway is null once the order is no longer open.
+export async function getCheckout(token) {
+  const res = await apiClient.get(`/api/payment/checkout/${encodeURIComponent(token)}`);
+  const gateway = res.data.gateway ? validateHostedPayment(res.data.gateway) : null;
+  if (gateway) try { sessionStorage.setItem("epay-order:" + gateway.merchantTxnId, "1"); } catch { /* Storage is optional. */ }
+  return { summary: res.data.summary, gateway };
+}
+
 export async function getPaymentStatus(merchantTxnId) {
   const res = await apiClient.get(`/api/payment/payment-response/${merchantTxnId}`);
   return res.data;

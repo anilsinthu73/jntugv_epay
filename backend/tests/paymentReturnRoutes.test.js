@@ -2,6 +2,7 @@ process.env.RECEIPT_SIGNING_KEY = "unit-test-key-with-at-least-32-bytes";
 
 jest.mock("../src/services/paymentService", () => ({
   callback: jest.fn(),
+  getPartnerOrder: jest.fn().mockResolvedValue(null),
 }));
 
 const express = require("express");

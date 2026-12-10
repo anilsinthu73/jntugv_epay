@@ -100,9 +100,12 @@ export function ReceiptView({ record, onRefresh }) {
   const mode = payModeLabel(record.payment_mode || bank.payMode);
   const charges = transactionCharges({ payMode: record.payment_mode || bank.payMode, serviceCharge: bank.serviceCharge, gst: bank.gst, amount: record.amount });
   const paidOn = bank.transactionDate ? formatBankDate(bank.transactionDate) : formatDate(record.updatedAt || record.createdAt);
+  // ATRN = SBI ePay's transaction reference: THE number for verifying this payment with SBI ePay.
+  // The bank reference is only the payer's bank's own number and does not verify the payment.
+  const atrn = bank.sbiReference || record.bankTxnId;
 
   return (
-    <section className={`receipt${paid ? " receipt-print-root" : ""}`}>
+    <section className="receipt">
       <article className={`receipt-doc tone-${state.tone}`} aria-labelledby="receipt-title">
         <header className="receipt-letterhead">
           <img src="/jntugv-logo.png" alt={`${SITE.universityShort} seal`} width="64" height="64" />
@@ -129,10 +132,20 @@ export function ReceiptView({ record, onRefresh }) {
           </div>
         </div>
 
+        <div className="receipt-keyrefs">
+          <div className="receipt-atrn">
+            <small>SBI ePay ATRN · payment verification number</small>
+            <b className="mono">{atrn || "Not issued"}</b>
+            <span>Quote the ATRN to verify this payment with SBI ePay</span>
+          </div>
+          <div>
+            <small>Order / receipt number</small>
+            <b className="mono">{record.merchantTxnId}</b>
+          </div>
+        </div>
+
         <ReceiptSection title="Transaction details">
-          <Row label="Order / receipt number" value={record.merchantTxnId} mono />
-          <Row label="SBI ePay reference (ATRN)" value={bank.sbiReference || record.bankTxnId} mono />
-          <Row label="Bank reference number" value={bank.bankReferenceNumber} mono />
+          <Row label="Bank reference number" value={bank.bankReferenceNumber && <><span className="mono">{bank.bankReferenceNumber}</span><small className="receipt-sub">Issued by the payer's bank; not a verification number</small></>} />
           <Row label="Payment mode" value={mode && <><b>{mode.name}</b>{mode.description && mode.description !== mode.name && <small className="receipt-sub">{mode.description}</small>}</>} />
           <Row label="Bank" value={bankName(bank.bankCode)} />
           <Row label="Transaction date & time" value={paidOn} />
@@ -176,15 +189,15 @@ export function ReceiptView({ record, onRefresh }) {
         </table>
 
         <footer className="receipt-foot">
-          <span>This is a computer-generated receipt and does not require a signature. Verify it with the order number above.</span>
+          <span>This is a computer-generated receipt and does not require a signature. Verify the payment with the SBI ePay ATRN and the order number.</span>
           <span>University: {SITE.supportEmail}</span>
-          <span>SBI ePay: sbiepay@sbi.co.in · 022-2752 3725 (quote the SBI ePay reference)</span>
+          <span>SBI ePay: sbiepay@sbi.co.in · 022-2752 3725 (quote the ATRN)</span>
         </footer>
       </article>
 
       <div className="receipt-actions">
-        {paid && <button type="button" className="btn btn-primary" onClick={() => window.print()}><Icon name="print" />Print / save as PDF</button>}
         {!paid && <button type="button" className="btn btn-primary" onClick={() => onRefresh()}><Icon name="refresh" />Check again</button>}
+        <button type="button" className={`btn ${paid ? "btn-primary" : "btn-outline"}`} onClick={() => window.print()}><Icon name="print" />Print / save as PDF (A4)</button>
         <Link className="btn btn-outline" to="/history"><Icon name="history" />Transaction history</Link>
         <Link className="btn btn-outline" to="/"><Icon name="home" />Make another payment</Link>
       </div>

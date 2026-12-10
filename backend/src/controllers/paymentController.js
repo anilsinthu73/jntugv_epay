@@ -2,11 +2,29 @@ const paymentService = require("../services/paymentService");
 const { issueReceipt, canReadReceipt } = require("../utils/receiptAccess");
 const logger = require("../utils/logger");
 
-const { PaymentInitiateSchema } = require("../validators/paymentValidator");
+const { PaymentInitiateSchema, PartnerFieldsSchema } = require("../validators/paymentValidator");
+const { verifyPartnerRequest, allowedReturnUrl, signedResultUrl, partnerConfig, PARTNER_ONLY_CATEGORIES } = require("../utils/partnerAuth");
+const { issueCheckoutToken, readCheckoutToken } = require("../utils/checkoutToken");
+
+function bankReference(gatewayResponse) {
+  try {
+    const value = JSON.parse(gatewayResponse || "{}").bankReferenceNumber;
+    return value && value !== "NA" ? String(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+const apiError = (res, status, code, error, extra = {}) => res.status(status).json({ error, code, ...extra });
 
 exports.initiatePayment = async (req, res) => {
+  // Signed server-to-server request from a partner portal (e.g. exams.jntugv.edu.in).
+  if (req.get("X-Partner-Id")) return initiatePartnerPayment(req, res);
   try {
     const validatedData = PaymentInitiateSchema.parse(req.body);
+    if (PARTNER_ONLY_CATEGORIES.includes(validatedData.payment_category)) {
+      return apiError(res, 403, "PARTNER_ONLY", "This fee is paid through its own University portal, not this form.");
+    }
     const data = await paymentService.initiate(validatedData);
     issueReceipt(res, data.merchantTxnId);
     logger.info("payment.gateway_redirect.prepared");
@@ -18,6 +36,101 @@ exports.initiatePayment = async (req, res) => {
     logger.error("payment.initiation.failed", { errorName: err.name, errorCode: err.code });
     if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return res.status(503).json({ error: err.message, code: "FEE_SETTLEMENT_UNAVAILABLE" });
     res.status(500).json({ error: "Failed to initiate payment", code: "INITIATION_FAILED" });
+  }
+};
+
+async function initiatePartnerPayment(req, res) {
+  let partner;
+  try {
+    partner = verifyPartnerRequest(req);
+  } catch (err) {
+    logger.warn("partner.auth.rejected", { errorCode: err.code });
+    return apiError(res, err.status || 401, err.code || "PARTNER_UNAUTHORIZED", "Partner request rejected.");
+  }
+  try {
+    const data = PaymentInitiateSchema.parse(req.body);
+    const extra = PartnerFieldsSchema.parse(req.body);
+    if (!partner.categories.includes(data.payment_category)) {
+      return apiError(res, 403, "PARTNER_CATEGORY", "This partner may not collect this fee category.");
+    }
+    const returnUrl = allowedReturnUrl(partner, extra.return_url);
+    if (!returnUrl) {
+      return apiError(res, 400, "VALIDATION_ERROR", "Validation Error", {
+        details: [{ code: "custom", message: `return_url must be HTTPS on ${partner.returnOrigin}`, path: ["return_url"] }],
+      });
+    }
+    const { merchantTxnId } = await paymentService.initiatePartner(data, { id: partner.id, ref: extra.partner_ref, returnUrl });
+    const { token, expiresAt } = issueCheckoutToken(merchantTxnId);
+    const base = (process.env.APP_BASE_URL || "").replace(/\/$/, "");
+    logger.info("partner.payment.created", { partner: partner.id });
+    return res.status(201).json({
+      merchantTxnId,
+      partner_ref: extra.partner_ref,
+      amount: Number(data.amount).toFixed(2),
+      checkout_url: `${base}/pay/${token}`,
+      expires_at: expiresAt,
+    });
+  } catch (err) {
+    if (err.name === "ZodError") return apiError(res, 400, "VALIDATION_ERROR", "Validation Error", { details: err.issues });
+    if (err.code === "ALREADY_PAID") return apiError(res, 409, "ALREADY_PAID", err.message, { merchantTxnId: err.merchantTxnId });
+    if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return apiError(res, 503, "FEE_SETTLEMENT_UNAVAILABLE", err.message);
+    logger.error("partner.payment.failed", { errorName: err.name, errorCode: err.code });
+    return apiError(res, 500, "INITIATION_FAILED", "Failed to initiate payment");
+  }
+}
+
+// Student's browser arrives from the partner portal with a checkout token: return the SBI form to post.
+exports.checkout = async (req, res) => {
+  const token = readCheckoutToken(req.params.token);
+  if (!token) return apiError(res, 404, "CHECKOUT_INVALID", "This payment link is not valid.");
+  try {
+    const order = await paymentService.checkout(token.merchantTxnId);
+    if (!order) return apiError(res, 404, "CHECKOUT_INVALID", "This payment link is not valid.");
+    issueReceipt(res, token.merchantTxnId);
+    if (token.expired && order.summary.status === "INITIATED") {
+      return apiError(res, 410, "CHECKOUT_EXPIRED", "This payment link has expired.", { summary: order.summary });
+    }
+    return res.json(order);
+  } catch (err) {
+    if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return apiError(res, 503, "FEE_SETTLEMENT_UNAVAILABLE", err.message);
+    logger.error("partner.checkout.failed", { errorName: err.name, errorCode: err.code });
+    return apiError(res, 500, "INITIATION_FAILED", "Failed to prepare the payment");
+  }
+};
+
+// Signed status check for a partner's own orders (bank-verified while still open).
+exports.partnerStatus = async (req, res) => {
+  let partner;
+  try {
+    partner = verifyPartnerRequest(req);
+  } catch (err) {
+    logger.warn("partner.auth.rejected", { errorCode: err.code });
+    return apiError(res, err.status || 401, err.code || "PARTNER_UNAUTHORIZED", "Partner request rejected.");
+  }
+  try {
+    const id = req.params.merchantTxnId;
+    let order = /^JNTUGV[a-z0-9]{1,64}$/i.test(id) ? await paymentService.getPartnerOrder(id) : null;
+    if (!order || order.partner_id !== partner.id) return apiError(res, 404, "ORDER_NOT_FOUND", "Order not found.");
+    if (["INITIATED", "PENDING"].includes(order.status)) {
+      await paymentService.verifyTransactionWithBank(id).catch(err =>
+        logger.warn("partner.status.bank_check_failed", { errorName: err.name, errorCode: err.code }));
+      order = await paymentService.getPartnerOrder(id);
+    }
+    return res.json({
+      merchantTxnId: order.merchantTxnId,
+      partner_ref: order.partner_ref,
+      status: order.status,
+      amount: Number(order.amount).toFixed(2),
+      // ATRN = SBI ePay transaction reference: verify the payment with this number.
+      atrn: order.bankTxnId || null,
+      // The payer's bank's own reference (e.g. UPI/NEFT number); informational, not a verification number.
+      bank_reference: bankReference(order.gateway_response),
+      payment_mode: order.payment_mode || null,
+      updated_at: order.updatedAt,
+    });
+  } catch (err) {
+    logger.error("partner.status.failed", { errorName: err.name, errorCode: err.code });
+    return apiError(res, 500, "STATUS_UNAVAILABLE", "Unable to fetch status");
   }
 };
 
@@ -61,6 +174,16 @@ exports.clientReturnHandler = async (req, res) => {
         ? "failure"
         : "return";
     logger.info("payment.return.verified", { status: result.status, page });
+    // Orders started by a partner portal go back to that portal with a signed result.
+    const order = await paymentService.getPartnerOrder(result.merchantTxnId);
+    const partner = order?.partner_id && partnerConfig(order.partner_id);
+    const back = partner && allowedReturnUrl(partner, order.partner_return_url);
+    if (back) {
+      return res.redirect(303, signedResultUrl(partner, back, {
+        merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
+        status: order.status, amount: order.amount, atrn: order.bankTxnId,
+      }));
+    }
     return res.redirect(303, `${base}/payment/${page}?merchantTxnId=${encodeURIComponent(result.merchantTxnId)}`);
   } catch (err) {
     logger.warn("payment.return.verification.failed", {

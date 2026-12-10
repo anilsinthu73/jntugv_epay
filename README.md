@@ -2,7 +2,7 @@
 # JNTU-GV Payments System
 
 ## Overview
-This is the official payment system for JNTU-GV, handling various fee types including examination, PhD, certificates, and more.
+This is the official payment system for JNTU-GV, handling admission, Ph.D., certificate course, affiliation, hostel and other University fees. Degree-certificate fees are started from exams.jntugv.edu.in and paid here ([docs/partner-integration.md](docs/partner-integration.md)); examination fees are not collected on this portal.
 The application consists of a React frontend and a Node.js/Express backend.
 
 ## Tech Stack
@@ -37,7 +37,7 @@ Copy `backend/.env.example` to `backend/.env` and fill in every value; each vari
 The application uses live SBI endpoints only. Configure the required backend environment, install TLS certificates, and set `PAYMENTS_ENABLED=true` to accept payments. `false` provides an operational maintenance switch. Startup validates required credentials and public HTTPS URLs.
 
 The service directory and fee forms are available in production. Mock-bank and integration-test screens are removed.
-The portal exposes the examination, certificate, hostel, admission, affiliation, direct challan, and Ph.D. fee modules. Payment policies must also be approved for production and enabled through `VITE_EPAY_POLICIES_APPROVED=true`.
+The portal exposes the hostel, admission, certificate course, affiliation, direct challan and Ph.D. fee modules, plus the `/pay/:token` payment page for degree certificates started on the examination portal. Payment policies must also be approved for production and enabled through `VITE_EPAY_POLICIES_APPROVED=true`.
 
 ### Running Development Servers
 
@@ -91,6 +91,10 @@ docs/                       Bank reference material and notices (internal audits
 3. **Processing**: User completes payment on SBI portal.
 4. **Browser return**: SBI returns to `/api/payment/success` or `/api/payment/failure`; both routes verify the order with the bank before redirecting to the matching frontend result page.
 5. **Server callback**: SBI separately calls `/api/payment/callback` (`SBI_PUSH_URL`) to trigger verification.
+
+Degree certificates: the examination portal's server sends a signed request to `/api/payment/initiate`, redirects the
+student to the returned `/pay/<token>` link, and after step 4 the student is sent back to the examination portal with a
+signed result. See [docs/partner-integration.md](docs/partner-integration.md).
 
 ## Debugging
 - Logs: `pm2 logs jntugv-epay-backend` (JSON lines). Key events: `payment.gateway_redirect.prepared`, `payment.initiation.failed`, `payment.hosted_form.failed`, `payment.return.decrypt.failed`, `payment.return.verified`, `payment.callback.verified`.

@@ -7,8 +7,8 @@ import { CERTIFICATE_COURSES } from "../config/catalog";
 // [path, title, description, icon, tag?]
 const groups = [
   ["Examinations & academic records", "Exam branch", [
-    ["/exam-fee", "Engineering & management examinations", "B.Tech, M.Tech, MCA, MBA: regular, supplementary, revaluation, recounting, short memo", "exam"],
-    ["/certificates", "Degree certificates & documents", "OD, PC, CMM, migration and transcripts for every programme", "certificate"],
+    // Applied for on the examination portal, which sends the student here to pay.
+    ["/certificates", "Degree certificates & documents", `OD, PC, CMM, migration and transcripts: apply on ${SITE.examsPortalLabel}`, "certificate"],
   ]],
   ["Admissions & programmes", "Academic sections", [
     ["/admissions", "Engineering & management admissions", "B.Tech (incl. lateral entry), M.Tech, MCA and MBA", "cap"],
@@ -18,7 +18,6 @@ const groups = [
     CERTIFICATE_COURSES.map(c => [`/certificate-courses/${c.slug}`, c.name, "Certificate programme fee, batch-wise", "course"])],
   ["Pharmacy", "Pharmacy", [
     ["/bpharm-admissions", "Pharmacy admissions", "B.Pharm (incl. lateral entry), M.Pharm, Pharm.D and Pharm.D (PB)", "pharmacy"],
-    ["/bpharm-examinations", "Pharmacy examinations", "B.Pharm, M.Pharm, Pharm.D and Pharm.D (PB) examination fees", "pharmacy"],
   ]],
   ["Colleges & campus services", "Administration", [
     ["/affiliation", "College affiliation", "Affiliation and inspection fees for affiliated colleges", "building"],
@@ -44,7 +43,7 @@ export function Home() {
             <p className="eyebrow">{SITE.university}</p>
             <h1>University fee payments, online and secure</h1>
             <p className="lead">
-              Pay examination, certificate, admission, course and other University fees. Choose the service named in your
+              Pay certificate, admission, course and other University fees. Choose the service named in your
               official fee notice, check the amount, and complete payment on the {SITE.gateway} secure page.
             </p>
             <div className="home-hero-actions">
