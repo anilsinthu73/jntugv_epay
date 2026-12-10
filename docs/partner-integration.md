@@ -87,7 +87,7 @@ After SBI's response has been verified with SBI, the student's browser is redire
 
 | Parameter | Example |
 |---|---|
-| `merchantTxnId` | `JNTUGV5cbb9aa72484034931971f87` |
+| `merchantTxnId` | `JNTUGV0123456789abcdef01234567` |
 | `partner_ref` | your application number |
 | `status` | `SUCCESS`, `FAILED`, `PENDING` or `INITIATED` (student cancelled / not completed) |
 | `amount` | `250.00` |
@@ -104,7 +104,7 @@ Before trusting it: recompute the signature with a constant-time comparison, che
 
 ```json
 { "merchantTxnId": "JNTUGV…", "partner_ref": "EXM-2026-000123", "status": "SUCCESS",
-  "amount": "250.00", "atrn": "5386708540212", "bank_reference": "693266219974", "payment_mode": "UPI", "updated_at": "…" }
+  "amount": "250.00", "atrn": "1234567890123", "bank_reference": "987654321098", "payment_mode": "UPI", "updated_at": "…" }
 ```
 
 `atrn` is SBI ePay's transaction reference: store it and use it to verify or reconcile the payment with SBI ePay.
