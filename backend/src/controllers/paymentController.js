@@ -5,6 +5,7 @@ const logger = require("../utils/logger");
 const { PaymentInitiateSchema, PartnerFieldsSchema } = require("../validators/paymentValidator");
 const { verifyPartnerRequest, allowedReturnUrl, signedResultUrl, partnerConfig, PARTNER_ONLY_CATEGORIES } = require("../utils/partnerAuth");
 const { issueCheckoutToken, readCheckoutToken } = require("../utils/checkoutToken");
+const { openServices } = require("../config/services");
 
 function bankReference(gatewayResponse) {
   try {
@@ -24,6 +25,9 @@ exports.initiatePayment = async (req, res) => {
     const validatedData = PaymentInitiateSchema.parse(req.body);
     if (PARTNER_ONLY_CATEGORIES.includes(validatedData.payment_category)) {
       return apiError(res, 403, "PARTNER_ONLY", "This fee is paid through its own University portal, not this form.");
+    }
+    if (!openServices(req).includes(validatedData.payment_category)) {
+      return apiError(res, 503, "SERVICE_DISABLED", "This payment service is not open yet.");
     }
     const data = await paymentService.initiate(validatedData);
     issueReceipt(res, data.merchantTxnId);

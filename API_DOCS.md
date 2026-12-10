@@ -26,6 +26,8 @@ result instead of this portal's receipt page. `CERTIFICATE` is refused from the 
 | --- | --- |
 | `GET /health`, `GET /health-full` | Liveness and dependency health. |
 | `GET /config`, `GET /maintenance`, `GET /announcement`, `GET /notifications` | Portal configuration, maintenance window and notices for the frontend. |
+| `GET /services` | `{ open: [categories], preview }`: public services open to this browser (`PUBLIC_SERVICES`, or all in preview mode). Public `POST /api/payment/initiate` for a closed category returns `503 SERVICE_DISABLED`. |
+| `POST /preview` `{ key }`, `DELETE /preview` | Testers enter `SERVICE_PREVIEW_KEY` on `/preview` to open every service in their browser for 8 hours (signed HttpOnly cookie); `403 PREVIEW_FORBIDDEN` for a wrong key; 10 attempts per 10 minutes. |
 
 ## SBI hosted form
 

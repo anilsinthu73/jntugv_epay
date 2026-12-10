@@ -8,6 +8,8 @@ import { PortalLayout } from "./layouts/PortalLayout";
 import { VerifiedReceipt } from "./pages/VerifiedReceipt";
 import { Home } from "./pages/Home";
 import { Checkout } from "./pages/Checkout";
+import { Preview } from "./pages/Preview";
+import { ServiceGate } from "./components/ServiceGate";
 import { ExamsPortalNotice } from "./pages/ExamsPortalNotice";
 import { CertificateCoursesIndex, CertificateCourseForm } from "./pages/forms/CertificateCourses";
 import { AdmissionsForm } from "./pages/forms/AdmissionsForm";
@@ -34,13 +36,14 @@ import { HttpErrorPage } from "./pages/HttpErrorPage";
 import { Maintenance500 } from "./pages/system/Maintenance500";
 import { ServerDown } from "./pages/system/ServerDown";
 
+// [path, form, fee category (opened by PUBLIC_SERVICES or preview mode), pharmacy?]
 const feeRoutes = [
-  ["hostels", HostelsForm],
-  ["admissions", AdmissionsForm],
-  ["affiliation", AffiliationForm],
-  ["challan", ChallanForm],
-  ["phd-fee", PhDFeeForm],
-  ["bpharm-admissions", AdmissionsForm, true],
+  ["hostels", HostelsForm, "HOSTEL_FEE"],
+  ["admissions", AdmissionsForm, "ADMISSION"],
+  ["affiliation", AffiliationForm, "AFFILIATION"],
+  ["challan", ChallanForm, "OTHER_FEE"],
+  ["phd-fee", PhDFeeForm, "PHD_FEE"],
+  ["bpharm-admissions", AdmissionsForm, "ADMISSION", true],
 ];
 
 export default function App() {
@@ -52,8 +55,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Home />} />
 
-        {feeRoutes.map(([path, Form, pharmacy = false]) => (
-          <Route key={path} path={path} element={<Form key={path} pharmacy={pharmacy} />} />
+        {feeRoutes.map(([path, Form, category, pharmacy = false]) => (
+          <Route key={path} path={path} element={<ServiceGate category={category}><Form key={path} pharmacy={pharmacy} /></ServiceGate>} />
         ))}
         {/* Examination and degree-certificate fees are applied for on exams.jntugv.edu.in. */}
         <Route path="/exam-fee" element={<ExamsPortalNotice />} />
@@ -61,8 +64,9 @@ export default function App() {
         <Route path="/certificates" element={<ExamsPortalNotice certificates />} />
         {/* Payment page for orders started on a partner portal (signed checkout link). */}
         <Route path="/pay/:token" element={<Checkout />} />
-        <Route path="/certificate-courses" element={<CertificateCoursesIndex />} />
-        <Route path="/certificate-courses/:slug" element={<CertificateCourseForm />} />
+        <Route path="/certificate-courses" element={<ServiceGate category="PGCP_COURSE"><CertificateCoursesIndex /></ServiceGate>} />
+        <Route path="/certificate-courses/:slug" element={<ServiceGate category="PGCP_COURSE"><CertificateCourseForm /></ServiceGate>} />
+        <Route path="/preview" element={<Preview />} />
         <Route path="/pgcp" element={<Navigate to="/certificate-courses" replace />} />
         <Route path="/contact" element={<ContactUs />} />
         <Route path="/about" element={<AboutUs />} />
