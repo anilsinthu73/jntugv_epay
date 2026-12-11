@@ -13,7 +13,7 @@ Every `/api/payment` response carries `Cache-Control: no-store`.
 | `POST /callback`, `POST /sbipush-response` | Server-to-server push from SBI. Triggers the same bank inquiry; the pushed status is never trusted on its own. |
 | `GET /status/:merchantTxnId`, `GET /payment-response/:merchantTxnId` | Requires the matching receipt cookie (`403` otherwise). Returns `merchantTxnId, status, amount, payment_category, createdAt, bankTxnId`. |
 | `GET /history/:studentRoll` | Retired. Always `403`. |
-| `POST /initiate` with `X-Partner-Id` | Signed server-to-server request from a partner portal (today only `EXAMS`, for `CERTIFICATE`). Returns `201 { merchantTxnId, partner_ref, amount, checkout_url, expires_at }`; no SBI fields. `409 ALREADY_PAID` if the `partner_ref` is already paid. Separate rate limit (600/min). Full contract: [docs/partner-integration.md](docs/partner-integration.md). |
+| `POST /initiate` with `X-Partner-Id` | Signed server-to-server request from a partner portal (`EXAMS` for `CERTIFICATE`; `CPDFCI` for `PROGRAMME`). Returns `201 { merchantTxnId, partner_ref, amount, checkout_url, expires_at }`; no SBI fields. `409 ALREADY_PAID` if the `partner_ref` is already paid. Separate rate limit (600/min). Full contract: [docs/partner-integration.md](docs/partner-integration.md). |
 | `GET /checkout/:token` | Used by the `/pay/:token` page. Valid 15-minute link → `{ summary, gateway }` (gateway `null` once the order is closed) and sets the receipt cookie; `410 CHECKOUT_EXPIRED`, `404 CHECKOUT_INVALID`. |
 | `GET /partner/status/:merchantTxnId` | Signed. The partner's own order only (`404` otherwise); open orders are re-checked with SBI. |
 
@@ -68,6 +68,8 @@ Rules enforced by `POST /api/payment/initiate`:
   The server stores the year itself. The amount is the one in the admission notice.
 - `CERTIFICATE`: only from the examination portal (signed partner request); `course` is the programme studied,
   the document must be issued for it (no CMM for Ph.D.) and the amount must match the certificate fee.
+- `PROGRAMME`: only from the CPDFCI admissions portal; `course` `CPDFCI`, `payment_subtype` `REGISTRATION` (500) or
+  `COURSE_FEE` (12000), `student_roll` the application number (`CPDFCI-2027-0001`), `partner_ref` that number + `-REG` / `-CF`.
 - `PGCP_COURSE` (certificate courses): `course` is a `certificateCourses` code and `year` the batch, e.g. `2026-27`.
   Each course has its own page at `/certificate-courses/<slug>`.
 - Placeholder values such as `UNKNOWN` or `N/A` are rejected in college, branch, course, year and semester fields.

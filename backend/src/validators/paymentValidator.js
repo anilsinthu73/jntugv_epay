@@ -25,6 +25,19 @@ const CERTIFICATE_FEES = Object.freeze({
     TRANSCRIPTS: 1000,
 });
 
+// Programme fees collected for a partner portal (category PROGRAMME), by programme code and fee.
+// CPDFCI: application number like CPDFCI-2027-0001; partner_ref is that number + "-REG" or "-CF".
+const PROGRAMME_FEES = Object.freeze({
+    CPDFCI: Object.freeze({
+        name: "Certificate Programme in Digital Forensics & Cyber Investigation (CPDFCI)",
+        applicationPattern: /^CPDFCI-20\d{2}-\d{4}$/,
+        fees: Object.freeze({
+            REGISTRATION: Object.freeze({ amount: 500, name: "Registration fee", refSuffix: "-REG" }),
+            COURSE_FEE: Object.freeze({ amount: 12000, name: "Course fee", refSuffix: "-CF" }),
+        }),
+    }),
+});
+
 // Optional text field capped at its database column size (see src/models).
 const text = (max) => z.string().trim().max(max).optional();
 
@@ -43,7 +56,8 @@ const PaymentInitiateSchema = z.object({
         "ADMISSION",
         "AFFILIATION",
         "HOSTEL_FEE",
-        "OTHER_FEE"
+        "OTHER_FEE",
+        "PROGRAMME" // partner portals only (e.g. CPDFCI)
     ]),
     payment_type: text(100),
 
@@ -119,6 +133,20 @@ const PaymentInitiateSchema = z.object({
         if (!isAcademicYear(data.year)) issue("year", "Select the batch, for example 2026-27");
     }
 
+    if (data.payment_category === "PROGRAMME") {
+        const programme = Object.hasOwn(PROGRAMME_FEES, data.course) ? PROGRAMME_FEES[data.course] : null;
+        if (!programme) {
+            issue("course", "Unknown programme");
+        } else {
+            const fee = Object.hasOwn(programme.fees, data.payment_subtype) ? programme.fees[data.payment_subtype] : null;
+            if (!fee) issue("payment_subtype", `Fee must be one of ${Object.keys(programme.fees).join(", ")}`);
+            else if (data.amount !== fee.amount) issue("amount", `${fee.name} for ${data.course} is ${fee.amount}`);
+            if (!programme.applicationPattern.test(data.student_roll)) {
+                issue("student_roll", `Application number must look like ${data.course}-2027-0001`);
+            }
+        }
+    }
+
     if (data.payment_category === "PHD_FEE" && !data.fee_type) {
         issue("fee_type", "Fee Type is required for PhD Fee");
     }
@@ -129,6 +157,10 @@ const PaymentInitiateSchema = z.object({
         const entry = data.payment_subtype === "LATERAL" ? "LATERAL" : "REGULAR";
         data.payment_subtype = entry;
         data.year = entry === "LATERAL" ? ROMAN[programme.lateralEntryYear - 1] : "I";
+    }
+    if (data.payment_category === "PROGRAMME") {
+        // The fee (REGISTRATION / COURSE_FEE) is stored as the payment type.
+        data.payment_type = data.payment_subtype;
     }
     return data;
 });
@@ -141,4 +173,4 @@ const PartnerFieldsSchema = z.object({
     return_url: z.string().trim().url().max(255),
 });
 
-module.exports = { PaymentInitiateSchema, PartnerFieldsSchema, CERTIFICATE_FEES, CATALOG, isAcademicYear };
+module.exports = { PaymentInitiateSchema, PartnerFieldsSchema, CERTIFICATE_FEES, PROGRAMME_FEES, CATALOG, isAcademicYear };

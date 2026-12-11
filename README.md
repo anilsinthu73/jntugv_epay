@@ -2,7 +2,7 @@
 # JNTU-GV Payments System
 
 ## Overview
-This is the official payment system for JNTU-GV, handling admission, Ph.D., certificate course, affiliation, hostel and other University fees. Degree-certificate fees are started from exams.jntugv.edu.in and paid here ([docs/partner-integration.md](docs/partner-integration.md)); examination fees are not collected on this portal.
+This is the official payment system for JNTU-GV, handling admission, Ph.D., certificate course, affiliation, hostel and other University fees. Degree-certificate fees are started from exams.jntugv.edu.in, and CPDFCI registration and course fees from the CPDFCI admissions portal, and paid here ([docs/partner-integration.md](docs/partner-integration.md)); examination fees are not collected on this portal.
 The application consists of a React frontend and a Node.js/Express backend.
 
 ## Tech Stack

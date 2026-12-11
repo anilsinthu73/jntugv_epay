@@ -2,7 +2,7 @@ const paymentService = require("../services/paymentService");
 const { issueReceipt, canReadReceipt } = require("../utils/receiptAccess");
 const logger = require("../utils/logger");
 
-const { PaymentInitiateSchema, PartnerFieldsSchema } = require("../validators/paymentValidator");
+const { PaymentInitiateSchema, PartnerFieldsSchema, PROGRAMME_FEES } = require("../validators/paymentValidator");
 const { verifyPartnerRequest, allowedReturnUrl, signedResultUrl, partnerConfig, PARTNER_ONLY_CATEGORIES } = require("../utils/partnerAuth");
 const { issueCheckoutToken, readCheckoutToken } = require("../utils/checkoutToken");
 const { openServices } = require("../config/services");
@@ -56,6 +56,15 @@ async function initiatePartnerPayment(req, res) {
     const extra = PartnerFieldsSchema.parse(req.body);
     if (!partner.categories.includes(data.payment_category)) {
       return apiError(res, 403, "PARTNER_CATEGORY", "This partner may not collect this fee category.");
+    }
+    if (data.payment_category === "PROGRAMME") {
+      // Each fee has its own partner_ref: <application no.><suffix>, e.g. CPDFCI-2027-0001-REG.
+      const expected = data.student_roll + PROGRAMME_FEES[data.course].fees[data.payment_subtype].refSuffix;
+      if (extra.partner_ref !== expected) {
+        return apiError(res, 400, "VALIDATION_ERROR", "Validation Error", {
+          details: [{ code: "custom", message: `partner_ref must be ${expected}`, path: ["partner_ref"] }],
+        });
+      }
     }
     const returnUrl = allowedReturnUrl(partner, extra.return_url);
     if (!returnUrl) {

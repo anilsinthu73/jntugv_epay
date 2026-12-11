@@ -14,6 +14,7 @@ import { SITE } from "../config/site";
 // Partner portals that can send students here, and how to name them.
 const PARTNERS = {
   EXAMS: { name: "Examination portal", url: SITE.examsPortal, label: SITE.examsPortalLabel },
+  CPDFCI: { name: "CPDFCI admissions portal", url: SITE.cpdfciPortal, label: SITE.cpdfciPortalLabel },
 };
 
 const maskRoll = roll => (roll && roll.length > 4 ? roll.slice(0, 2) + "•".repeat(roll.length - 6) + roll.slice(-4) : roll);
@@ -80,7 +81,14 @@ export function Checkout() {
   }
 
   const document = DEGREE_DOCUMENTS[summary.certificate_type]?.name;
-  const rows = [
+  const rows = summary.payment_category === "PROGRAMME" ? [
+    ["Name", summary.student_name],
+    ["Application no.", summary.student_roll],
+    ["Programme", summary.programme_name],
+    ["Fee for", summary.fee_name],
+    ["Payment ref.", summary.partner_ref],
+    ["Order no.", summary.merchantTxnId],
+  ] : [
     ["Name", summary.student_name],
     ["Hall ticket", maskRoll(summary.student_roll)],
     ["Programme", PROGRAMMES[summary.course]?.name || summary.course],

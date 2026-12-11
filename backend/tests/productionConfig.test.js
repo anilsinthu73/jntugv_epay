@@ -77,3 +77,17 @@ test("refuses to start without a usable SBI_ENCRYPTION_KEY", () => {
   expect(() => validateProductionConfig({ ...valid(), SBI_ENCRYPTION_KEY: "" })).toThrow("SBI_ENCRYPTION_KEY");
   expect(() => validateProductionConfig({ ...valid(), SBI_ENCRYPTION_KEY: "short" })).toThrow("at least 16");
 });
+
+test("CPDFCI programme fees settle to SBI_SETTLEMENT_CPDFCI and fail closed until it is set", () => {
+  const previous = process.env.SBI_SETTLEMENT_CPDFCI;
+  try {
+    delete process.env.SBI_SETTLEMENT_CPDFCI;
+    expect(() => feeInstruction({ payment_category: "PROGRAMME", course: "CPDFCI", amount: 500 })).toThrow("Settlement");
+    process.env.SBI_SETTLEMENT_CPDFCI = "1234567891";
+    expect(feeInstruction({ payment_category: "PROGRAMME", course: "CPDFCI", amount: 500 })).toBe("500|INR|1234567891");
+    expect(() => feeInstruction({ payment_category: "PROGRAMME", course: "cp|dfci", amount: 500 })).toThrow("Unsupported");
+  } finally {
+    if (previous === undefined) delete process.env.SBI_SETTLEMENT_CPDFCI;
+    else process.env.SBI_SETTLEMENT_CPDFCI = previous;
+  }
+});

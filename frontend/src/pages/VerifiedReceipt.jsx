@@ -236,9 +236,17 @@ const CATEGORY_LABELS = {
   PGCP_COURSE: "Certificate course fee",
   HOSTEL_FEE: "Hostel fee",
   OTHER_FEE: "Challan / miscellaneous fee",
+  PROGRAMME: "Programme fee",
+};
+// Partner programmes (payment_category PROGRAMME); fee codes are stored as the payment type.
+const PARTNER_PROGRAMMES = {
+  CPDFCI: {
+    name: "Certificate Programme in Digital Forensics & Cyber Investigation (CPDFCI)",
+    fees: { REGISTRATION: "Registration fee", COURSE_FEE: "Course fee" },
+  },
 };
 const categoryLabel = value => CATEGORY_LABELS[value] || formatCategory(value);
-const programmeName = code => PROGRAMMES[code]?.name || code;
+const programmeName = code => PROGRAMMES[code]?.name || PARTNER_PROGRAMMES[code]?.name || code;
 const yearSem = (year, sem) => [year && `${year} Year`, sem && `Semester ${sem}`].filter(Boolean).join(" · ");
 
 function payerRows(r) {
@@ -246,7 +254,8 @@ function payerRows(r) {
     return [["College code", r.student_roll, true], ["College name", r.student_name], ["Mobile number", maskMobile(r.mobile)], ["Email", r.email]];
   }
   const idLabel = r.payment_category === "PHD_FEE" ? "Registration number"
-    : r.payment_category === "ADMISSION" ? "Application / admission number" : "Roll number / hall ticket";
+    : r.payment_category === "ADMISSION" || r.payment_category === "PROGRAMME" ? "Application / admission number"
+    : "Roll number / hall ticket";
   return [
     [idLabel, r.student_roll, true],
     ["Name", r.student_name],
@@ -284,6 +293,9 @@ function particularRows(r) {
       rows.push(["Course", course?.name]);
       break;
     }
+    case "PROGRAMME":
+      rows.push(["Fee for", PARTNER_PROGRAMMES[r.course]?.fees[r.payment_type] || (r.payment_type && formatCategory(r.payment_type))]);
+      break;
     default:
       rows.push(["Fee type", r.payment_type && formatCategory(r.payment_type)]);
   }

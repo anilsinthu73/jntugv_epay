@@ -1,5 +1,5 @@
 // Server-to-server access for University portals that collect fees through this payment portal
-// (today: exams.jntugv.edu.in for degree certificates). See docs/partner-integration.md.
+// (exams.jntugv.edu.in for degree certificates; the CPDFCI admissions portal for its programme fees). See docs/partner-integration.md.
 //
 // Every partner request is signed with HMAC-SHA256 using a secret shared only between the two servers:
 //   X-Partner-Id: EXAMS
@@ -18,6 +18,14 @@ const PARTNERS = Object.freeze({
     returnOriginEnv: "PARTNER_EXAMS_RETURN_ORIGIN",
     defaultReturnOrigin: "https://exams.jntugv.edu.in",
     categories: ["CERTIFICATE"],
+  },
+  // CPDFCI admissions portal (Certificate Programme in Digital Forensics & Cyber Investigation).
+  CPDFCI: {
+    name: "CPDFCI admissions portal",
+    secretEnv: "PARTNER_CPDFCI_SECRET",
+    returnOriginEnv: "PARTNER_CPDFCI_RETURN_ORIGIN",
+    defaultReturnOrigin: "https://cpdfci.jntugv.edu.in",
+    categories: ["PROGRAMME"],
   },
 });
 

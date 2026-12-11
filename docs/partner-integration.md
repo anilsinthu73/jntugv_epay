@@ -1,6 +1,6 @@
-# Degree certificate payments from exams.jntugv.edu.in
+# Partner portal payments: degree certificates (exams.jntugv.edu.in) and CPDFCI
 
-For: developers of the JNTU-GV examination portal (exams.jntugv.edu.in).
+For: developers of the JNTU-GV examination portal (exams.jntugv.edu.in) and of the CPDFCI admissions portal.
 
 Students apply for degree certificates (OD, PC, CMM, migration, transcripts) on the examination portal. Payment is
 collected by the e-Payment Portal (pay.jntugv.edu.in) through SBI ePay. SBI accepts payments only from
@@ -79,6 +79,48 @@ Responses:
 
 If the link expires, call initiate again with the same `partner_ref`; a new order is created. A `partner_ref` that has
 been paid once is never charged again (409).
+
+## CPDFCI admissions portal (programme fees)
+
+The CPDFCI admissions portal uses the same flow, signing, result and status check as above, with its own
+credentials and fields.
+
+| Item | Value |
+|---|---|
+| Partner ID (`X-Partner-Id`) | `CPDFCI` |
+| Shared secret | Its own 64 hex characters, handed over separately. The exams secret does not work for CPDFCI. |
+| Allowed return origin | `https://cpdfci.jntugv.edu.in` (any path, e.g. `/api/payments/return`) |
+
+| Field | Value |
+|---|---|
+| `payment_category` | `PROGRAMME` |
+| `course` | `CPDFCI` |
+| `payment_subtype` | `REGISTRATION` (₹500) or `COURSE_FEE` (₹12,000); `amount` must match |
+| `student_roll` | Application number, e.g. `CPDFCI-2027-0001` |
+| `partner_ref` | Application number + `-REG` for registration or `-CF` for the course fee, e.g. `CPDFCI-2027-0001-REG` |
+| `student_name`, `email`, `mobile` | As above |
+| `college_code`, `remarks` | Optional |
+| `return_url` | `https://cpdfci.jntugv.edu.in/...` |
+
+```json
+{
+  "payment_category": "PROGRAMME",
+  "course": "CPDFCI",
+  "payment_subtype": "REGISTRATION",
+  "amount": 500,
+  "student_roll": "CPDFCI-2027-0001",
+  "student_name": "Test Applicant",
+  "email": "applicant@example.com",
+  "mobile": "9876543210",
+  "college_code": "VV",
+  "partner_ref": "CPDFCI-2027-0001-REG",
+  "return_url": "https://cpdfci.jntugv.edu.in/api/payments/return"
+}
+```
+
+Each fee is a separate payment with its own `partner_ref`, so a paid registration never blocks the course fee and
+neither can be charged twice (409 `ALREADY_PAID`). CPDFCI may not start certificate payments, and the exams portal may
+not start CPDFCI payments (403 `PARTNER_CATEGORY`).
 
 ## 5. Result on your return URL
 

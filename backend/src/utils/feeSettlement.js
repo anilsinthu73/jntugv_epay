@@ -9,6 +9,8 @@ function settlementKey(category, course = "") {
   if (category === "HOSTEL_FEE") return "HOSTELS";
   if (category === "AFFILIATION") return "AFFILIATION";
   if (category === "OTHER_FEE") return "OTHER";
+  // Partner programmes settle to their own account, e.g. SBI_SETTLEMENT_CPDFCI.
+  if (category === "PROGRAMME" && /^[A-Z0-9]{2,20}$/.test(String(course))) return String(course);
   throw new Error("Unsupported payment category");
 }
 

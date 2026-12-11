@@ -11,4 +11,7 @@ export const SITE = {
   // Examination and degree-certificate fees are applied for and paid from the examination portal.
   examsPortal: "https://exams.jntugv.edu.in",
   examsPortalLabel: "exams.jntugv.edu.in",
+  // CPDFCI admissions portal (partner; host to be confirmed with the CPDFCI team).
+  cpdfciPortal: "https://cpdfci.jntugv.edu.in",
+  cpdfciPortalLabel: "cpdfci.jntugv.edu.in",
 };

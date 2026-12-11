@@ -2,6 +2,8 @@
 process.env.RECEIPT_SIGNING_KEY = "unit-test-key-with-at-least-32-bytes";
 process.env.PARTNER_EXAMS_SECRET = "partner-test-secret-with-at-least-32-bytes";
 process.env.PARTNER_EXAMS_RETURN_ORIGIN = "https://exams.example.org";
+process.env.PARTNER_CPDFCI_SECRET = "cpdfci-test-secret-with-at-least-32-bytes";
+process.env.PARTNER_CPDFCI_RETURN_ORIGIN = "https://cpdfci.example.org";
 process.env.APP_BASE_URL = "https://pay.example.org";
 process.env.PAYMENTS_ENABLED = "true";
 process.env.SBI_ENVIRONMENT = "LIVE";
@@ -22,7 +24,7 @@ const service = require("../src/services/paymentService");
 const routes = require("../src/routes/payments");
 const { hmac, canonicalRequest } = require("../src/utils/partnerAuth");
 const { issueCheckoutToken } = require("../src/utils/checkoutToken");
-const { CERTIFICATE_FEES } = require("../src/validators/paymentValidator");
+const { CERTIFICATE_FEES, PROGRAMME_FEES } = require("../src/validators/paymentValidator");
 
 const app = express();
 app.use(bodyParser.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
@@ -209,5 +211,59 @@ describe("partner status", () => {
   test("requires a signature", async () => {
     const res = await request(app).get(`/api/payment/partner/status/${ORDER}`);
     expect(res.status).toBe(401);
+  });
+});
+
+describe("CPDFCI partner (programme fees)", () => {
+  const CP_SECRET = process.env.PARTNER_CPDFCI_SECRET;
+  const cpdfci = (extra = {}) => ({
+    student_roll: "CPDFCI-2027-0001", student_name: "Test Applicant", email: "a@example.org", mobile: "9876543210",
+    course: "CPDFCI", college_code: "VV", payment_category: "PROGRAMME", payment_subtype: "REGISTRATION",
+    amount: 500, partner_ref: "CPDFCI-2027-0001-REG", return_url: "https://cpdfci.example.org/api/payments/return", ...extra,
+  });
+  const send = body => signed("POST", "/api/payment/initiate", body, { secret: CP_SECRET, partner: "CPDFCI" });
+
+  test("fee table is registration 500 and course fee 12000", () => {
+    expect(PROGRAMME_FEES.CPDFCI.fees.REGISTRATION.amount).toBe(500);
+    expect(PROGRAMME_FEES.CPDFCI.fees.COURSE_FEE.amount).toBe(12000);
+  });
+
+  test("registration and course fee both create orders, stored with the fee as payment type", async () => {
+    service.initiatePartner.mockResolvedValue({ merchantTxnId: ORDER });
+    expect((await send(cpdfci())).status).toBe(201);
+    expect(service.initiatePartner.mock.calls[0][0]).toMatchObject({ payment_category: "PROGRAMME", course: "CPDFCI", payment_type: "REGISTRATION" });
+    expect(service.initiatePartner.mock.calls[0][1]).toMatchObject({ id: "CPDFCI", ref: "CPDFCI-2027-0001-REG" });
+    const cf = await send(cpdfci({ payment_subtype: "COURSE_FEE", amount: 12000, partner_ref: "CPDFCI-2027-0001-CF" }));
+    expect(cf.status).toBe(201);
+  });
+
+  test.each([
+    ["wrong amount", { amount: 1 }, "amount"],
+    ["unknown fee", { payment_subtype: "HOSTEL" }, "payment_subtype"],
+    ["bad application number", { student_roll: "20VV1A0501" }, "student_roll"],
+    ["partner_ref not matching the fee", { partner_ref: "CPDFCI-2027-0001-CF" }, "partner_ref"],
+    ["foreign return URL", { return_url: "https://exams.example.org/x" }, "return_url"],
+  ])("rejects %s", async (_label, change, field) => {
+    const res = await send(cpdfci(change));
+    expect(res.status).toBe(400);
+    expect(res.body.details.map(d => d.path[0])).toContain(field);
+    expect(service.initiatePartner).not.toHaveBeenCalled();
+  });
+
+  test("CPDFCI may not start certificate payments, and EXAMS may not start CPDFCI payments", async () => {
+    expect((await send(certificateRequest({ return_url: "https://cpdfci.example.org/r" }))).body.code).toBe("PARTNER_CATEGORY");
+    expect((await signed("POST", "/api/payment/initiate", cpdfci({ return_url: "https://exams.example.org/r" }))).body.code).toBe("PARTNER_CATEGORY");
+  });
+
+  test("a CPDFCI request signed with the exams secret is rejected", async () => {
+    const res = await signed("POST", "/api/payment/initiate", cpdfci(), { partner: "CPDFCI" });
+    expect(res.status).toBe(401);
+  });
+
+  test("the public form cannot start a CPDFCI payment", async () => {
+    const { partner_ref, return_url, ...body } = cpdfci();
+    const res = await request(app).post("/api/payment/initiate").send(body);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("PARTNER_ONLY");
   });
 });

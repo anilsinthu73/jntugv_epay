@@ -6,6 +6,7 @@ const SBIChecksum = require("../utils/encryptor");
 const { randomBytes } = require("crypto");
 const logger = require("../utils/logger");
 const { logEncrypt, logDecrypt } = require("../utils/sbiCryptoLog");
+const { PROGRAMME_FEES } = require("../validators/paymentValidator");
 const aes = new SBIChecksum();
 
 
@@ -358,6 +359,11 @@ exports.checkout = async merchantTxnId => {
   if (order.payment_category === "CERTIFICATE") {
     const detail = await db.CertificateFeeDetail.findOne({ where: { paymentId: order.transaction_id }, attributes: ["certificate_type"], raw: true });
     summary.certificate_type = detail?.certificate_type || null;
+  }
+  if (order.payment_category === "PROGRAMME") {
+    const programme = PROGRAMME_FEES[order.course];
+    summary.programme_name = programme?.name || order.course;
+    summary.fee_name = programme?.fees[order.payment_type]?.name || order.payment_type;
   }
   if (order.status !== "INITIATED") return { summary, gateway: null };
   return { summary, gateway: buildGatewayForm(order) };
