@@ -365,6 +365,10 @@ exports.checkout = async merchantTxnId => {
     summary.programme_name = programme?.name || order.course;
     summary.fee_name = programme?.fees[order.payment_type]?.name || order.payment_type;
   }
+  if (order.payment_category === "SPECIAL_SUPPLEMENTARY") {
+    summary.programme_name = order.course;
+    summary.fee_name = "Special supplementary examination fee";
+  }
   if (order.status !== "INITIATED") return { summary, gateway: null };
   return { summary, gateway: buildGatewayForm(order) };
 };

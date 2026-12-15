@@ -13,12 +13,14 @@ Every `/api/payment` response carries `Cache-Control: no-store`.
 | `POST /callback`, `POST /sbipush-response` | Server-to-server push from SBI. Triggers the same bank inquiry; the pushed status is never trusted on its own. |
 | `GET /status/:merchantTxnId`, `GET /payment-response/:merchantTxnId` | Requires the matching receipt cookie (`403` otherwise). Returns `merchantTxnId, status, amount, payment_category, createdAt, bankTxnId`. |
 | `GET /history/:studentRoll` | Retired. Always `403`. |
-| `POST /initiate` with `X-Partner-Id` | Signed server-to-server request from a partner portal (`EXAMS` for `CERTIFICATE`; `CPDFCI` for `PROGRAMME`). Returns `201 { merchantTxnId, partner_ref, amount, checkout_url, expires_at }`; no SBI fields. `409 ALREADY_PAID` if the `partner_ref` is already paid. Separate rate limit (600/min). Full contract: [docs/partner-integration.md](docs/partner-integration.md). |
+| `POST /initiate` with `X-Partner-Id` | From a partner portal (`EXAMS` for `CERTIFICATE`; `CPDFCI` for `PROGRAMME`; `SPLSUPPLE` for `SPECIAL_SUPPLEMENTARY`). Body `application/jose`: JWE (ECDH-ES+A256KW / A256GCM, to this portal's key) of a JWS (ES256, the partner's key). Reply is a JWE/JWS to the partner: `201 { merchantTxnId, partner_ref, amount, checkout_url, expires_at }`; `409 ALREADY_PAID` if the `partner_ref` is already paid. Separate rate limit (600/min). Full contract: [docs/partner-integration.md](docs/partner-integration.md). |
 | `GET /checkout/:token` | Used by the `/pay/:token` page. Valid 15-minute link → `{ summary, gateway }` (gateway `null` once the order is closed) and sets the receipt cookie; `410 CHECKOUT_EXPIRED`, `404 CHECKOUT_INVALID`. |
-| `GET /partner/status/:merchantTxnId` | Signed. The partner's own order only (`404` otherwise); open orders are re-checked with SBI. |
+| `GET /partner/jwks.json` | This portal's public signing and encryption keys (JWKS). |
+| `GET /partner/status/:merchantTxnId` | `Authorization: Bearer <JWS>`; encrypted reply. The partner's own order only (`404` otherwise); open orders are re-checked with SBI. |
 
-Partner orders return the student to the partner's `return_url` (HTTPS on its registered origin) with a signed
-result instead of this portal's receipt page. `CERTIFICATE` is refused from the public form (`403 PARTNER_ONLY`).
+Partner orders return the student to the partner's `return_url` (HTTPS on its registered origin) with
+`?result=<JWE>` (signed by this portal, encrypted to the partner) instead of this portal's receipt page. Partner-only
+categories are refused from the public form (`403 PARTNER_ONLY`). Keys: [docs/partner-key-policy.md](docs/partner-key-policy.md).
 
 ## `/api/system`
 
@@ -70,6 +72,9 @@ Rules enforced by `POST /api/payment/initiate`:
   the document must be issued for it (no CMM for Ph.D.) and the amount must match the certificate fee.
 - `PROGRAMME`: only from the CPDFCI admissions portal; `course` `CPDFCI`, `payment_subtype` `REGISTRATION` (500) or
   `COURSE_FEE` (12000), `student_roll` the application number (`CPDFCI-2027-0001`), `partner_ref` that number + `-REG` / `-CF`.
+- `SPECIAL_SUPPLEMENTARY`: only from the Special Supplementary Examinations portal; `course` a programme code (not `PHD`),
+  `payment_subtype` `SUBJECT` or `PROJECT`, `regulation` (R09, R13, R16, R19, R20, R23, PCI), `subject_count` 1-20 and
+  `amount` = 7500 x `subject_count`. Settles to the Examination account.
 - `PGCP_COURSE` (certificate courses): `course` is a `certificateCourses` code and `year` the batch, e.g. `2026-27`.
   Each course has its own page at `/certificate-courses/<slug>`.
 - Placeholder values such as `UNKNOWN` or `N/A` are rejected in college, branch, course, year and semester fields.

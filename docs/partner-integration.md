@@ -1,94 +1,146 @@
-# Partner portal payments: degree certificates (exams.jntugv.edu.in) and CPDFCI
+# Partner portal payments: degree certificates, special supplementary examinations and CPDFCI
 
-For: developers of the JNTU-GV examination portal (exams.jntugv.edu.in) and of the CPDFCI admissions portal.
+For: developers of the JNTU-GV examination portal (exams.jntugv.edu.in), the Special Supplementary Examinations
+portal and the CPDFCI admissions portal.
 
-Students apply for degree certificates (OD, PC, CMM, migration, transcripts) on the examination portal. Payment is
-collected by the e-Payment Portal (pay.jntugv.edu.in) through SBI ePay. SBI accepts payments only from
-pay.jntugv.edu.in, so the student's browser always passes through it.
+Fees are collected by the e-Payment Portal (pay.jntugv.edu.in) through SBI ePay. SBI accepts payments only from
+pay.jntugv.edu.in, so the student's browser always passes through it. Your server creates the payment; the student pays
+here; the result comes back to your portal. Key handling rules are in [partner-key-policy.md](partner-key-policy.md).
 
 ## Flow
 
 ```
-Student            exams.jntugv.edu.in (server)          pay.jntugv.edu.in                 SBI ePay
+Student            your portal (server)                   pay.jntugv.edu.in                 SBI ePay
    |  submit application  |                                     |                               |
    |--------------------->|  1. POST /api/payment/initiate      |                               |
-   |                      |     (signed, server to server) ---->|  creates order                |
-   |                      |<---- 201 { merchantTxnId, checkout_url }                            |
+   |                      |     (signed + encrypted) ---------->|  creates order                |
+   |                      |<---- 201 (signed + encrypted) { merchantTxnId, checkout_url }       |
    |<-- 2. redirect to checkout_url                             |                               |
    |----------------------------------------------------------->|  3. student confirms, pays -->|
    |<-----------------------------------------------------------|<------ encrypted response ----|
    |                                                            |  4. verifies with SBI         |
-   |<-- 5. redirect to your return_url with a signed result ----|                               |
-   |--------------------->|  6. verify signature; optionally    |                               |
+   |<-- 5. redirect to your return_url?result=<signed + encrypted result>                       |
+   |--------------------->|  6. decrypt, verify; optionally     |                               |
    |                      |     GET /api/payment/partner/status (signed) for the final word     |
 ```
 
-## Credentials
+## Keys
 
-| Item | Value |
+Public-key cryptography, standard JOSE formats (RFC 7515 JWS, RFC 7516 JWE, RFC 7518). There is no shared secret:
+each side keeps its private keys on its own server and gives the other side only public keys.
+
+| Key pair (EC P-256) | Held by | Used for |
+|---|---|---|
+| Your **signing** key | You (private) / us (public) | You sign every request; we verify. |
+| Your **encryption** key | You (private) / us (public) | We encrypt every reply and result to you; only you can read them. |
+| Our **signing** key | Us (private) / you (public) | We sign every reply and result; you verify. |
+| Our **encryption** key | Us (private) / you (public) | You encrypt every request to us; only we can read it. |
+
+Create your two key pairs on your server (never on a laptop, never by us):
+
+```bash
+for use in sign enc; do
+  openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out $use.pem
+  openssl ec -in $use.pem -pubout -out $use.pub.pem
+done
+chmod 600 sign.pem enc.pem
+```
+
+Send us **only** `sign.pub.pem` and `enc.pub.pem`. A private key that has left your server must be regenerated.
+Our public keys are published at `https://pay.jntugv.edu.in/api/payment/partner/jwks.json` (cache them; fetch again
+when you see an unknown `kid`). The key ID (`kid`) of every key is its RFC 7638 JWK thumbprint (SHA-256).
+
+## Message format
+
+**Your request** (`POST`): the claims below, signed (JWS), then the signed token encrypted (JWE):
+
+| Layer | Header |
 |---|---|
-| Partner ID | `EXAMS` |
-| Shared secret | 64 hex characters, handed over by the Software Development Cell in person or over a secure channel. Keep it on the server only: never in browser code, Git or logs. |
-| Allowed return origin | `https://exams.jntugv.edu.in` (any path on it) |
+| JWS (inner) | `{"alg": "ES256", "kid": "<your signing key thumbprint>"}` |
+| JWE (outer) | `{"alg": "ECDH-ES+A256KW", "enc": "A256GCM", "kid": "<our enc key kid from the JWKS>", "cty": "JWT"}` |
 
-## Signing a request
+```json
+{
+  "iss": "<your partner ID>",
+  "aud": "pay.jntugv.edu.in",
+  "iat": 1797235200,
+  "exp": 1797235320,
+  "jti": "5b0e2a1c-9f3d-4c8e-a7b6-2d1f0e9c8b7a",
+  "htm": "POST",
+  "htu": "/api/payment/initiate",
+  "data": { "...the request fields..." }
+}
+```
 
-Every call to the API carries three headers:
+- `iat` within 5 minutes of our clock (keep NTP running); `exp` after `iat` and at most 5 minutes later.
+- `jti` unique for every request (a UUID); a request seen before is refused (`PARTNER_REPLAY`).
+- `htm` / `htu` are the HTTP method and path, so a token made for one call cannot be used for another.
 
-| Header | Value |
-|---|---|
-| `X-Partner-Id` | `EXAMS` |
-| `X-Timestamp` | Current Unix time in seconds. Must be within 5 minutes of the server clock (keep NTP running). |
-| `X-Signature` | Lower-case hex `HMAC-SHA256(secret, "<timestamp>.<METHOD>.<path>.<body>")` |
+Send it with `Content-Type: application/jose`, header `X-Partner-Id: <your partner ID>`, body = the compact JWE.
 
-- `<path>` is the URL path without host or query, e.g. `/api/payment/initiate`.
-- `<body>` is the exact JSON text you send (empty for GET). Sign the same bytes you put on the wire.
-- Each signature is accepted once. Retry with a new timestamp and signature.
+**Requests without a body** (status check): header `Authorization: Bearer <compact JWS>` with the same claims and no
+`data` (nothing to encrypt).
 
-## 1. Create the payment
+**Our replies** to every request that passed the checks have `Content-Type: application/jose`: a JWE encrypted to your
+encryption key, containing a JWS signed with our signing key (`kid` in its header), with claims
+`{ iss: "pay.jntugv.edu.in", aud: "<your partner ID>", iat, exp, jti, purpose: "response", status: <HTTP status>, data }`.
+Decrypt, verify the signature against our JWKS, then check `iss`, `aud`, `purpose` and `exp`.
 
-`POST https://pay.jntugv.edu.in/api/payment/initiate`, `Content-Type: application/json`
+**Authentication failures** are plain JSON (nothing can be encrypted to a sender we could not verify):
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 400 | `PARTNER_ENCRYPTION_REQUIRED` | Body was not `application/jose`. |
+| 400 | `PARTNER_DECRYPT` | Not encrypted to our current or next encryption key, or changed in transit. |
+| 401 | `PARTNER_SIGNATURE` | Signature does not match your installed public signing key(s). |
+| 401 | `PARTNER_TIMESTAMP` | `iat`/`exp` missing, expired, or outside the window. |
+| 401 | `PARTNER_CLAIMS` | Wrong `iss`, `aud`, `htm`/`htu`, or `jti`. |
+| 401 | `PARTNER_REPLAY` | This `jti` has been used already. |
+| 401 | `PARTNER_UNKNOWN` | Unknown partner ID, or your public keys are not installed. |
+
+## 1. Create a degree certificate payment (partner `EXAMS`)
+
+`POST https://pay.jntugv.edu.in/api/payment/initiate`. Fields in `data`:
 
 | Field | Required | Notes |
 |---|---|---|
 | `payment_category` | yes | `CERTIFICATE` |
 | `payment_type` | yes | `CERTIFICATE` |
 | `payment_subtype` | yes | `OD_Post_Conv`, `OD_Pre_Conv`, `PC`, `CMM`, `MIGRATION` or `TRANSCRIPTS` |
-| `amount` | yes | Must equal the fee for that certificate (table below), or the request is refused |
+| `amount` | yes | Must equal the fee for that certificate (below), or the request is refused |
 | `course` | yes | Programme code: `BTECH`, `MTECH`, `MCA`, `MBA`, `BPHARM`, `MPHARM`, `PHARMD`, `PHARMD_PB`, `PHD` |
 | `student_roll` | yes | Hall ticket number |
-| `student_name` | yes | No `|` characters |
+| `student_name` | yes | No `\|` characters |
 | `email`, `mobile` | recommended | Shown on the receipt; mobile is 10 digits |
 | `father_name`, `college_code`, `college_name`, `study_status`, `remarks` | optional | |
-| `partner_ref` | yes | Your application number, 1–64 of `A–Z a–z 0–9 . _ / -`. Echoed back in the result. |
+| `partner_ref` | yes | Your application number, 1–64 of `A–Z a–z 0–9 . _ / -`. Returned in the result. |
 | `return_url` | yes | Where to send the student afterwards: `https://exams.jntugv.edu.in/...` |
 
-Certificate fees (₹) enforced by the payment portal: OD after convocation 1500, OD before convocation 3500,
-PC 250, CMM 250, Migration 600, Transcripts 1000. Some certificates are not issued for every programme (for
-example, CMM is not issued for Ph.D.); those requests are refused.
+Certificate fees (₹): OD after convocation 1500, OD before convocation 3500, PC 250, CMM 250, Migration 600,
+Transcripts 1000. Some certificates are not issued for every programme (for example, CMM for Ph.D.); those are refused.
 
-Responses:
+Reply `data` (inside the encrypted reply; `status` is the HTTP status):
 
-| Status | Body | Meaning |
+| status | `data` | Meaning |
 |---|---|---|
-| 201 | `{ merchantTxnId, partner_ref, amount, checkout_url, expires_at }` | Store `merchantTxnId` with your application, then redirect the student's browser to `checkout_url`. The link is valid for 15 minutes. |
-| 400 | `{ code: "VALIDATION_ERROR", details: [...] }` | A field is wrong (e.g. amount does not match the certificate). |
-| 401 | `{ code: "PARTNER_SIGNATURE" \| "PARTNER_TIMESTAMP" \| "PARTNER_REPLAY" \| "PARTNER_UNKNOWN" }` | Signing problem. |
-| 409 | `{ code: "ALREADY_PAID", merchantTxnId }` | This `partner_ref` has already been paid. Do not ask the student to pay again. |
-| 503 | `PAYMENTS_UNAVAILABLE` / `FEE_SETTLEMENT_UNAVAILABLE` | Payments are paused. Try later. |
+| 201 | `{ merchantTxnId, partner_ref, amount, checkout_url, expires_at }` | Store `merchantTxnId`, then redirect the student to `checkout_url` (valid 15 minutes). |
+| 400 | `{ code: "VALIDATION_ERROR", details: [...] }` | A field is wrong (e.g. amount does not match). |
+| 403 | `{ code: "PARTNER_CATEGORY" }` | This fee type is not allowed for your partner ID. |
+| 409 | `{ code: "ALREADY_PAID", merchantTxnId }` | This `partner_ref` is already paid. Do not ask the student to pay again. |
+| 503 | `{ code: "PAYMENTS_UNAVAILABLE" \| "FEE_SETTLEMENT_UNAVAILABLE" }` | Payments are paused or not yet enabled. Try later. |
 
-If the link expires, call initiate again with the same `partner_ref`; a new order is created. A `partner_ref` that has
-been paid once is never charged again (409).
+If the link expires, call initiate again with the same `partner_ref`; a new order is created. A `partner_ref` paid once
+is never charged again (409).
 
 ## CPDFCI admissions portal (programme fees)
 
-The CPDFCI admissions portal uses the same flow, signing, result and status check as above, with its own
+The CPDFCI admissions portal uses the same flow, keys, message format, result and status check as above, with its own
 credentials and fields.
 
 | Item | Value |
 |---|---|
 | Partner ID (`X-Partner-Id`) | `CPDFCI` |
-| Shared secret | Its own 64 hex characters, handed over separately. The exams secret does not work for CPDFCI. |
+| Keys | Its own two key pairs (see Keys). Another partner's keys do not work for CPDFCI. |
 | Allowed return origin | `https://cpdfci.jntugv.edu.in` (any path, e.g. `/api/payments/return`) |
 
 | Field | Value |
@@ -101,6 +153,8 @@ credentials and fields.
 | `student_name`, `email`, `mobile` | As above |
 | `college_code`, `remarks` | Optional |
 | `return_url` | `https://cpdfci.jntugv.edu.in/...` |
+
+`data` claim:
 
 ```json
 {
@@ -122,94 +176,226 @@ Each fee is a separate payment with its own `partner_ref`, so a paid registratio
 neither can be charged twice (409 `ALREADY_PAID`). CPDFCI may not start certificate payments, and the exams portal may
 not start CPDFCI payments (403 `PARTNER_CATEGORY`).
 
+## Special Supplementary Examinations portal (examination fees)
+
+The Special Supplementary Examinations application portal (`https://exams.jntugv.edu.in/specialsupple/apply`) uses
+the same flow, keys, message format, result and status check as above, with its own credentials and fields. The fee is ₹7,500 per
+subject (or per project).
+
+| Item | Value |
+|---|---|
+| Partner ID (`X-Partner-Id`) | `SPLSUPPLE` |
+| Keys | Its own two key pairs (see Keys). Another partner's keys do not work. |
+| Allowed return origin | `https://exams.jntugv.edu.in` (any path, e.g. `/specialsupple/payment/result`) |
+
+| Field | Value |
+|---|---|
+| `payment_category` | `SPECIAL_SUPPLEMENTARY` |
+| `payment_subtype` | `SUBJECT` or `PROJECT` |
+| `subject_count` | Number of subjects (or projects) applied for, 1–20, as a JSON number |
+| `amount` | Exactly 7500 × `subject_count` |
+| `regulation` | `R09`, `R13`, `R16`, `R19`, `R20`, `R23` or `PCI` |
+| `course` | `MTECH`, `MBA`, `MCA`, `MPHARM`, `PHARMD`, `PHARMD_PB`, and `BTECH` / `BPHARM` when UG is open |
+| `student_roll` | Hall ticket number |
+| `partner_ref` | Your application number (one payment per application; a paid one is never charged again) |
+| `student_name`, `email`, `mobile` | As above |
+| `college_code`, `college_name`, `remarks` | Optional |
+| `return_url` | `https://exams.jntugv.edu.in/...` |
+
+`data` claim:
+
+```json
+{
+  "payment_category": "SPECIAL_SUPPLEMENTARY",
+  "payment_subtype": "SUBJECT",
+  "subject_count": 3,
+  "amount": 22500,
+  "regulation": "R20",
+  "course": "MTECH",
+  "student_roll": "22VV1D5801",
+  "student_name": "Test Candidate",
+  "email": "candidate@example.com",
+  "mobile": "9876543210",
+  "college_code": "VV",
+  "partner_ref": "SPL-2026-000045",
+  "return_url": "https://exams.jntugv.edu.in/specialsupple/payment/result"
+}
+```
+
+Payments settle to the Examination account. Each partner may start only its own fee category (403
+`PARTNER_CATEGORY` otherwise).
+
 ## 5. Result on your return URL
 
 After SBI's response has been verified with SBI, the student's browser is redirected (HTTP 303 GET) to your
-`return_url` with these query parameters added:
+`return_url` with one parameter: `?result=<compact JWE>`. The browser can neither read nor change it.
+Decrypt and verify it as a reply, with `purpose: "result"` (valid 15 minutes). Its `data`:
 
-| Parameter | Example |
+| Field | Example |
 |---|---|
 | `merchantTxnId` | `JNTUGV0123456789abcdef01234567` |
 | `partner_ref` | your application number |
 | `status` | `SUCCESS`, `FAILED`, `PENDING` or `INITIATED` (student cancelled / not completed) |
 | `amount` | `250.00` |
 | `atrn` | SBI ePay transaction reference (ATRN): the number that verifies the payment with SBI ePay; empty if none |
-| `ts` | Unix time in seconds |
-| `signature` | hex `HMAC-SHA256(secret, "<ts>.RESULT.<merchantTxnId>\|<partner_ref>\|<status>\|<amount>\|<atrn>")` |
 
-Before trusting it: recompute the signature with a constant-time comparison, check that `ts` is recent, and that
-`merchantTxnId`, `partner_ref` and `amount` match what you stored. Mark the application paid only for `SUCCESS`.
+Then check that `merchantTxnId`, `partner_ref` and `amount` match what you stored, and that the result's `jti` has not
+been used before (store it). Mark the application paid only for `SUCCESS`.
 
 ## 6. Status check (recommended)
 
-`GET https://pay.jntugv.edu.in/api/payment/partner/status/<merchantTxnId>` with the same three signed headers (empty body).
+`GET https://pay.jntugv.edu.in/api/payment/partner/status/<merchantTxnId>` with `X-Partner-Id` and
+`Authorization: Bearer <JWS>` (claims with `htm: "GET"`, `htu: "/api/payment/partner/status/<merchantTxnId>"`).
+The encrypted reply's `data`:
 
 ```json
-{ "merchantTxnId": "JNTUGV…", "partner_ref": "EXM-2026-000123", "status": "SUCCESS",
-  "amount": "250.00", "atrn": "1234567890123", "bank_reference": "987654321098", "payment_mode": "UPI", "updated_at": "…" }
+{ "merchantTxnId": "JNTUGV0123456789abcdef01234567", "partner_ref": "EXM-2026-000123", "status": "SUCCESS",
+  "amount": "250.00", "atrn": "1234567890123", "bank_reference": "987654321098", "payment_mode": "UPI",
+  "updated_at": "2026-12-14T10:05:00.000Z" }
 ```
 
 `atrn` is SBI ePay's transaction reference: store it and use it to verify or reconcile the payment with SBI ePay.
-`bank_reference` is only the payer's bank's own number (UPI / NEFT / card reference); it is not a payment verification
-number. Open orders are re-checked with SBI on each call. Use it when the student never comes back (closed the tab), and
-in a daily reconciliation job for applications still unpaid.
+`bank_reference` is only the payer's bank's own number (UPI / NEFT / card reference), not a verification number. Open
+orders are re-checked with SBI on each call. Use it when the student never comes back, and in a daily reconciliation job.
 
-## Example (Node.js)
+## Example (Python, `pip install jwcrypto requests`)
+
+Tested against the live API.
+
+```python
+"""Partner client for pay.jntugv.edu.in (Python 3, pip install jwcrypto requests)."""
+import json, time, uuid
+import requests
+from jwcrypto import jwk, jws, jwe
+from jwcrypto.common import json_encode
+
+PAY = "https://pay.jntugv.edu.in"
+AUDIENCE = "pay.jntugv.edu.in"
+PARTNER_ID = "SPLSUPPLE"                      # your partner ID
+SIGN_KEY = jwk.JWK.from_pem(open("keys/sign.pem", "rb").read())   # your private keys: never leave this server
+ENC_KEY = jwk.JWK.from_pem(open("keys/enc.pem", "rb").read())
+
+_pay_keys = {}
+def pay_keys(refresh=False):
+    """This portal's public keys (cache them; refresh when a kid is unknown)."""
+    if refresh or not _pay_keys:
+        jwks = requests.get(PAY + "/api/payment/partner/jwks.json", timeout=10)
+        jwks.raise_for_status()
+        _pay_keys.clear()
+        for k in jwks.json()["keys"]:
+            _pay_keys.setdefault(k["use"], []).append(jwk.JWK(**k))
+    return _pay_keys
+
+def _signed(method, path, data=None):
+    now = int(time.time())
+    claims = {"iss": PARTNER_ID, "aud": AUDIENCE, "iat": now, "exp": now + 120, "jti": str(uuid.uuid4()),
+              "htm": method, "htu": path}
+    if data is not None:
+        claims["data"] = data
+    token = jws.JWS(json.dumps(claims).encode())
+    token.add_signature(SIGN_KEY, alg="ES256", protected=json_encode({"alg": "ES256", "kid": SIGN_KEY.thumbprint()}))
+    return token.serialize(compact=True)
+
+def open_message(text, purpose):
+    """Decrypt with your key, verify this portal's signature, check the claims. Returns the claims."""
+    outer = jwe.JWE()
+    outer.deserialize(text, key=ENC_KEY)
+    inner = jws.JWS()
+    inner.deserialize(outer.payload.decode())
+    kid = inner.jose_header.get("kid")
+    keys = [k for k in pay_keys()["sig"] if k.get("kid") == kid] or [k for k in pay_keys(refresh=True)["sig"] if k.get("kid") == kid]
+    if not keys:
+        raise ValueError("unknown signing key")
+    inner.verify(keys[0], alg="ES256")
+    claims = json.loads(inner.payload)
+    now = int(time.time())
+    if claims["iss"] != AUDIENCE or claims["aud"] != PARTNER_ID or claims["purpose"] != purpose or claims["exp"] < now:
+        raise ValueError("claims do not match")
+    return claims
+
+def initiate(fields):
+    path = "/api/payment/initiate"
+    enc = pay_keys()["enc"][0]
+    body = jwe.JWE(_signed("POST", path, fields).encode(),
+                   protected=json_encode({"alg": "ECDH-ES+A256KW", "enc": "A256GCM", "kid": enc.get("kid"), "cty": "JWT"}))
+    body.add_recipient(enc)
+    r = requests.post(PAY + path, data=body.serialize(compact=True), timeout=15,
+                      headers={"X-Partner-Id": PARTNER_ID, "Content-Type": "application/jose"})
+    if not r.headers.get("Content-Type", "").startswith("application/jose"):
+        raise RuntimeError(f"{r.status_code} {r.text}")       # authentication errors are plain JSON
+    claims = open_message(r.text, "response")
+    return claims["status"], claims["data"]
+
+def status(merchant_txn_id):
+    path = f"/api/payment/partner/status/{merchant_txn_id}"
+    r = requests.get(PAY + path, timeout=15,
+                     headers={"X-Partner-Id": PARTNER_ID, "Authorization": "Bearer " + _signed("GET", path)})
+    if not r.headers.get("Content-Type", "").startswith("application/jose"):
+        raise RuntimeError(f"{r.status_code} {r.text}")
+    claims = open_message(r.text, "response")
+    return claims["status"], claims["data"]
+
+def read_result(result_param):
+    """The ?result= value on your return URL. Store claims['jti'] and refuse it if seen again."""
+    return open_message(result_param, "result")["data"]
+```
+
+## Example (Node.js, `npm install jose`)
 
 ```js
-const crypto = require("node:crypto");
-const SECRET = process.env.PAY_PORTAL_SECRET;
+const fs = require("node:fs");
+const { createPrivateKey, randomUUID } = require("node:crypto");
+const jose = require("jose");
 
-async function callPayPortal(method, path, payload) {
-  const body = payload ? JSON.stringify(payload) : "";
-  const ts = String(Math.floor(Date.now() / 1000));
-  const signature = crypto.createHmac("sha256", SECRET).update(`${ts}.${method}.${path}.${body}`).digest("hex");
-  const res = await fetch("https://pay.jntugv.edu.in" + path, {
-    method,
-    headers: { "Content-Type": "application/json", "X-Partner-Id": "EXAMS", "X-Timestamp": ts, "X-Signature": signature },
-    body: body || undefined,
+const PAY = "https://pay.jntugv.edu.in";
+const PARTNER_ID = "EXAMS";
+const signKey = createPrivateKey(fs.readFileSync("keys/sign.pem"));   // never leaves this server
+const encKey = createPrivateKey(fs.readFileSync("keys/enc.pem"));
+const te = new TextEncoder(), td = new TextDecoder();
+
+async function payKeys() {                                            // cache; refetch on unknown kid
+  const { keys } = await (await fetch(`${PAY}/api/payment/partner/jwks.json`)).json();
+  const sig = keys.find(k => k.use === "sig"), enc = keys.find(k => k.use === "enc");
+  return { sig: await jose.importJWK(sig, "ES256"), enc: await jose.importJWK(enc, "ECDH-ES+A256KW"), encKid: enc.kid };
+}
+
+async function signed(method, path, data) {
+  const iat = Math.floor(Date.now() / 1000);
+  const claims = { iss: PARTNER_ID, aud: "pay.jntugv.edu.in", iat, exp: iat + 120, jti: randomUUID(), htm: method, htu: path };
+  if (data) claims.data = data;
+  return new jose.CompactSign(te.encode(JSON.stringify(claims))).setProtectedHeader({ alg: "ES256" }).sign(signKey);
+}
+
+async function openMessage(jwe, purpose, keys) {
+  const { plaintext } = await jose.compactDecrypt(jwe, encKey);
+  const { payload } = await jose.compactVerify(td.decode(plaintext), keys.sig, { algorithms: ["ES256"] });
+  const claims = JSON.parse(td.decode(payload));
+  if (claims.iss !== "pay.jntugv.edu.in" || claims.aud !== PARTNER_ID || claims.purpose !== purpose
+      || claims.exp < Date.now() / 1000) throw new Error("claims do not match");
+  return claims;
+}
+
+async function initiate(fields) {
+  const keys = await payKeys();
+  const body = await new jose.CompactEncrypt(te.encode(await signed("POST", "/api/payment/initiate", fields)))
+    .setProtectedHeader({ alg: "ECDH-ES+A256KW", enc: "A256GCM", kid: keys.encKid, cty: "JWT" }).encrypt(keys.enc);
+  const res = await fetch(`${PAY}/api/payment/initiate`, {
+    method: "POST", headers: { "X-Partner-Id": PARTNER_ID, "Content-Type": "application/jose" }, body,
   });
-  return { status: res.status, data: await res.json() };
+  if (!res.headers.get("content-type")?.startsWith("application/jose")) throw new Error(await res.text());
+  const claims = await openMessage(await res.text(), "response", keys);
+  return { status: claims.status, data: claims.data };   // 201: redirect the student to data.checkout_url
 }
 
-function verifyResult(q) {
-  const msg = `${q.ts}.RESULT.${q.merchantTxnId}|${q.partner_ref}|${q.status}|${q.amount}|${q.atrn}`;
-  const expected = crypto.createHmac("sha256", SECRET).update(msg).digest("hex");
-  return /^[a-f0-9]{64}$/.test(q.signature || "") &&
-    crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(q.signature)) &&
-    Math.abs(Date.now() / 1000 - Number(q.ts)) < 600;
-}
+// On your return URL: const data = (await openMessage(req.query.result, "result", await payKeys())).data;
 ```
 
-## Example (PHP)
-
-```php
-function pay_portal($method, $path, $payload = null) {
-    $body = $payload === null ? '' : json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    $ts = (string) time();
-    $sig = hash_hmac('sha256', "$ts.$method.$path.$body", getenv('PAY_PORTAL_SECRET'));
-    $ch = curl_init('https://pay.jntugv.edu.in' . $path);
-    curl_setopt_array($ch, [
-        CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-Partner-Id: EXAMS', "X-Timestamp: $ts", "X-Signature: $sig"],
-        CURLOPT_POSTFIELDS => $body === '' ? null : $body,
-    ]);
-    $data = json_decode(curl_exec($ch), true);
-    $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    return [$status, $data];
-}
-
-function verify_result(array $q) {
-    $msg = "{$q['ts']}.RESULT.{$q['merchantTxnId']}|{$q['partner_ref']}|{$q['status']}|{$q['amount']}|{$q['atrn']}";
-    $expected = hash_hmac('sha256', $msg, getenv('PAY_PORTAL_SECRET'));
-    return hash_equals($expected, $q['signature'] ?? '') && abs(time() - (int) $q['ts']) < 600;
-}
-```
+PHP: use `web-token/jwt-framework` (JWS ES256, JWE ECDH-ES+A256KW / A256GCM) with the same headers and claims. Check
+your implementation against the live API with your test keys before go-live.
 
 ## Security notes
 
-- Call the API only from your server. The secret must never reach the browser.
-- The payment portal enforces the certificate fee itself; a changed amount is refused.
-- The student pays on pay.jntugv.edu.in and SBI ePay only. The exams portal never sees card or bank details.
-- Rotate the secret if it may have leaked: generate a new one (`openssl rand -hex 32`), update both servers' configuration, restart both.
+- Call the API only from your server. Private keys never reach the browser, Git, email or logs.
+- The payment portal enforces the fees itself; a changed amount is refused.
+- The student pays on pay.jntugv.edu.in and SBI ePay only. Your portal never sees card or bank details.
+- Rotation and revocation: see [partner-key-policy.md](partner-key-policy.md).

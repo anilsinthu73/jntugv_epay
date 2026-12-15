@@ -5,6 +5,7 @@ function settlementKey(category, course = "") {
   if (category === "ADMISSION") return pharmacy ? "BPHARM_ADMISSIONS" : "ADMISSIONS";
   if (category === "PHD_FEE") return "RESEARCH";
   if (category === "CERTIFICATE") return "EXAMS"; // degree certificates settle to the Examination account
+  if (category === "SPECIAL_SUPPLEMENTARY") return "EXAMS"; // examination fees: Examination account
   if (category === "PGCP_COURSE") return "PGCP";
   if (category === "HOSTEL_FEE") return "HOSTELS";
   if (category === "AFFILIATION") return "AFFILIATION";

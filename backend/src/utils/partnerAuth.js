@@ -1,20 +1,40 @@
-// Server-to-server access for University portals that collect fees through this payment portal
-// (exams.jntugv.edu.in for degree certificates; the CPDFCI admissions portal for its programme fees). See docs/partner-integration.md.
+// Server-to-server access for University portals that collect fees through this payment portal.
+// See docs/partner-integration.md (contract) and docs/partner-key-policy.md (key handling).
 //
-// Every partner request is signed with HMAC-SHA256 using a secret shared only between the two servers:
-//   X-Partner-Id: EXAMS
-//   X-Timestamp:  Unix time in seconds (must be within ±5 minutes of this server's clock)
-//   X-Signature:  hex HMAC-SHA256(secret, `${timestamp}.${METHOD}.${path}.${rawBody}`)
-// A signature is accepted once only; a replayed request is rejected.
-const { createHmac, timingSafeEqual } = require("node:crypto");
+// Public-key cryptography (JOSE): no shared secrets.
+//   - Every message is signed with the sender's private key   JWS  ES256 (ECDSA P-256 / SHA-256)
+//   - and encrypted to the receiver's public key             JWE  ECDH-ES+A256KW / A256GCM
+//   Requests:  Content-Type: application/jose, body = JWE( JWS( claims ) ), header X-Partner-Id
+//   Status:    Authorization: Bearer JWS( claims )   (no body to encrypt)
+//   Replies:   Content-Type: application/jose, body = JWE( JWS( { iss, aud, iat, exp, jti, status, data } ) )
+//   Result:    return_url?result=JWE( JWS( ... ) ) through the student's browser
+//   Claims sent by a partner: iss = partner ID, aud = "pay.jntugv.edu.in", iat, exp (at most 5 minutes later),
+//   jti (unique, single use), htm = HTTP method, htu = path, data = the request fields.
+//
+// Keys (directory PARTNER_KEYS_DIR, default backend/keys; never in Git):
+//   pay/sign.pem, pay/enc.pem                      this portal's private keys (PKCS#8, P-256)
+//   pay/sign.next.pem, pay/enc.next.pem            optional, during a rotation
+//   partners/<ID>/sign.pub.pem, enc.pub.pem        the partner's public keys (SPKI, P-256)
+//   partners/<ID>/sign.next.pub.pem, enc.next.pub.pem   optional, during a rotation
+// Key ID (kid) = RFC 7638 JWK thumbprint (SHA-256) of the public key. Files are re-read on every request,
+// so adding, rotating or removing a key needs no restart. A partner without both public keys is switched off.
+const fs = require("node:fs");
+const path = require("node:path");
+const { createHash, createPrivateKey, createPublicKey, randomUUID } = require("node:crypto");
+const jose = require("jose");
 
+const AUDIENCE = "pay.jntugv.edu.in";
 const MAX_SKEW_SECONDS = 300;
+const MAX_LIFETIME_SECONDS = 300;
+const RESULT_LIFETIME_SECONDS = 15 * 60;
+const SIGN_ALG = "ES256";
+const KEY_ALG = "ECDH-ES+A256KW";
+const ENC = "A256GCM";
 
 // Partner portals, what they may pay for, and where their students may be sent back to.
 const PARTNERS = Object.freeze({
   EXAMS: {
     name: "Examination portal",
-    secretEnv: "PARTNER_EXAMS_SECRET",
     returnOriginEnv: "PARTNER_EXAMS_RETURN_ORIGIN",
     defaultReturnOrigin: "https://exams.jntugv.edu.in",
     categories: ["CERTIFICATE"],
@@ -22,10 +42,16 @@ const PARTNERS = Object.freeze({
   // CPDFCI admissions portal (Certificate Programme in Digital Forensics & Cyber Investigation).
   CPDFCI: {
     name: "CPDFCI admissions portal",
-    secretEnv: "PARTNER_CPDFCI_SECRET",
     returnOriginEnv: "PARTNER_CPDFCI_RETURN_ORIGIN",
     defaultReturnOrigin: "https://cpdfci.jntugv.edu.in",
     categories: ["PROGRAMME"],
+  },
+  // Special Supplementary Examinations application portal (exams.jntugv.edu.in/specialsupple).
+  SPLSUPPLE: {
+    name: "Special Supplementary Examinations portal",
+    returnOriginEnv: "PARTNER_SPLSUPPLE_RETURN_ORIGIN",
+    defaultReturnOrigin: "https://exams.jntugv.edu.in",
+    categories: ["SPECIAL_SUPPLEMENTARY"],
   },
 });
 
@@ -43,53 +69,158 @@ class PartnerAuthError extends Error {
   }
 }
 
+/* ------------------------------ keys ------------------------------ */
+
+const keysDir = () => process.env.PARTNER_KEYS_DIR || path.join(__dirname, "../../keys");
+
+/** RFC 7638 JWK thumbprint of an EC public key: the key ID used in JOSE headers. */
+function keyId(publicKey) {
+  const { crv, kty, x, y } = publicKey.export({ format: "jwk" });
+  return createHash("sha256").update(JSON.stringify({ crv, kty, x, y })).digest("base64url");
+}
+
+function readKey(file, isPrivate) {
+  let pem;
+  try { pem = fs.readFileSync(file, "utf8"); } catch { return null; }
+  const key = isPrivate ? createPrivateKey(pem) : createPublicKey(pem);
+  const pub = isPrivate ? createPublicKey(key) : key;
+  if (pub.asymmetricKeyType !== "ec" || pub.asymmetricKeyDetails?.namedCurve !== "prime256v1") {
+    throw new Error(`${path.basename(file)} must be an EC P-256 key`);
+  }
+  return { kid: keyId(pub), key, publicKey: pub };
+}
+
+// current first, then next (during a rotation)
+function keySet(dir, use, isPrivate) {
+  const suffix = isPrivate ? ".pem" : ".pub.pem";
+  return [`${use}${suffix}`, `${use}.next${suffix}`]
+    .map(name => readKey(path.join(dir, name), isPrivate))
+    .filter(Boolean);
+}
+
+/** This portal's own key pairs. */
+function payKeys() {
+  const dir = path.join(keysDir(), "pay");
+  return { sign: keySet(dir, "sign", true), enc: keySet(dir, "enc", true) };
+}
+
+/** This portal's public keys as a JWKS, for partners (GET /api/payment/partner/jwks.json). */
+function publicJwks() {
+  const { sign, enc } = payKeys();
+  const jwk = (k, use) => ({ ...k.publicKey.export({ format: "jwk" }), kid: k.kid, use, alg: use === "sig" ? SIGN_ALG : KEY_ALG });
+  return { keys: [...sign.map(k => jwk(k, "sig")), ...enc.map(k => jwk(k, "enc"))] };
+}
+
+/** Partner configuration with its public keys, or null if unknown or not configured. */
 function partnerConfig(id) {
   const key = String(id || "").trim().toUpperCase();
   const partner = Object.hasOwn(PARTNERS, key) ? PARTNERS[key] : null;
   if (!partner) return null;
-  const secret = process.env[partner.secretEnv] || "";
-  if (Buffer.byteLength(secret) < 32) return null; // not configured: partner switched off
+  const dir = path.join(keysDir(), "partners", key);
+  const sign = keySet(dir, "sign", false);
+  const enc = keySet(dir, "enc", false);
+  if (!sign.length || !enc.length) return null; // no public keys: partner switched off
   const returnOrigin = (process.env[partner.returnOriginEnv] || partner.defaultReturnOrigin).replace(/\/+$/, "");
-  return { id: key, ...partner, secret, returnOrigin };
+  return { id: key, ...partner, keys: { sign, enc }, returnOrigin };
 }
 
-const hmac = (secret, message) => createHmac("sha256", secret).update(message).digest("hex");
+/* ------------------------- incoming messages ------------------------- */
 
-function sameHex(a, b) {
-  return /^[a-f0-9]{64}$/.test(a || "") && /^[a-f0-9]{64}$/.test(b || "") &&
-    timingSafeEqual(Buffer.from(a), Buffer.from(b));
-}
-
-function canonicalRequest(timestamp, method, path, rawBody) {
-  return `${timestamp}.${String(method).toUpperCase()}.${path}.${rawBody || ""}`;
-}
-
-// Signatures already used, kept until they could no longer pass the timestamp check.
+// jti values already used, kept until they could no longer pass the time checks.
 const seen = new Map();
 setInterval(() => {
   const now = Date.now();
-  for (const [signature, expiry] of seen) if (expiry <= now) seen.delete(signature);
+  for (const [jti, expiry] of seen) if (expiry <= now) seen.delete(jti);
 }, 60 * 1000).unref();
 
-/** Verify a signed partner request. Returns the partner config or throws PartnerAuthError. */
-function verifyPartnerRequest(req, now = Date.now()) {
+// Try the key named by kid; without a kid, each candidate in turn.
+async function withKeys(candidates, kid, attempt) {
+  const list = kid ? candidates.filter(k => k.kid === kid) : candidates;
+  for (const k of list) {
+    try { return { result: await attempt(k.key), kid: k.kid }; } catch { /* next key */ }
+  }
+  return null;
+}
+
+async function verifyClaims(partner, jws, { method, path: urlPath }, now) {
+  const header = (() => { try { return jose.decodeProtectedHeader(jws); } catch { return {}; } })();
+  if (header.alg !== SIGN_ALG) throw new PartnerAuthError("PARTNER_SIGNATURE", `Signature must use ${SIGN_ALG}.`);
+  const verified = await withKeys(partner.keys.sign, header.kid, key => jose.compactVerify(jws, key, { algorithms: [SIGN_ALG] }));
+  if (!verified) throw new PartnerAuthError("PARTNER_SIGNATURE", "Invalid signature.");
+
+  let claims;
+  try { claims = JSON.parse(new TextDecoder().decode(verified.result.payload)); } catch { claims = null; }
+  if (!claims || typeof claims !== "object") throw new PartnerAuthError("PARTNER_CLAIMS", "Signed content is not a JSON object.");
+
+  const nowSec = Math.floor(now / 1000);
+  if (claims.iss !== partner.id) throw new PartnerAuthError("PARTNER_CLAIMS", "iss must be the partner ID.");
+  if (claims.aud !== AUDIENCE) throw new PartnerAuthError("PARTNER_CLAIMS", `aud must be ${AUDIENCE}.`);
+  if (!Number.isInteger(claims.iat) || !Number.isInteger(claims.exp) || Math.abs(nowSec - claims.iat) > MAX_SKEW_SECONDS
+      || claims.exp < nowSec || claims.exp <= claims.iat || claims.exp - claims.iat > MAX_LIFETIME_SECONDS) {
+    throw new PartnerAuthError("PARTNER_TIMESTAMP", "iat/exp missing, expired, or outside the allowed window.");
+  }
+  if (claims.htm !== method || claims.htu !== urlPath) throw new PartnerAuthError("PARTNER_CLAIMS", "htm/htu do not match this request.");
+  if (typeof claims.jti !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(claims.jti)) {
+    throw new PartnerAuthError("PARTNER_CLAIMS", "jti must be 16-128 characters (e.g. a UUID).");
+  }
+  const replayKey = `${partner.id}:${claims.jti}`;
+  if (seen.has(replayKey)) throw new PartnerAuthError("PARTNER_REPLAY", "This request has already been used.");
+  seen.set(replayKey, (claims.exp + MAX_SKEW_SECONDS) * 1000);
+  return { claims, signKid: verified.kid };
+}
+
+/**
+ * Open a partner's POST body: decrypt with this portal's private key, then verify the partner's signature
+ * and claims. Returns { partner, data, signKid }.
+ */
+async function openPartnerRequest(req, now = Date.now()) {
   const partner = partnerConfig(req.get("X-Partner-Id"));
   if (!partner) throw new PartnerAuthError("PARTNER_UNKNOWN", "Unknown or unconfigured partner.");
-
-  const timestamp = req.get("X-Timestamp") || "";
-  if (!/^\d{9,11}$/.test(timestamp) || Math.abs(now / 1000 - Number(timestamp)) > MAX_SKEW_SECONDS) {
-    throw new PartnerAuthError("PARTNER_TIMESTAMP", "Request timestamp is missing or outside the allowed window.");
+  const body = typeof req.body === "string" ? req.body.trim() : "";
+  if (!req.is("application/jose") || !body) {
+    throw new PartnerAuthError("PARTNER_ENCRYPTION_REQUIRED", "Send the request as Content-Type: application/jose (JWE).", 400);
   }
+  let header;
+  try { header = jose.decodeProtectedHeader(body); } catch { header = {}; }
+  if (header.alg !== KEY_ALG || header.enc !== ENC) {
+    throw new PartnerAuthError("PARTNER_DECRYPT", `Encrypt with alg ${KEY_ALG}, enc ${ENC}.`, 400);
+  }
+  const opened = await withKeys(payKeys().enc, header.kid, key => jose.compactDecrypt(body, key, { keyManagementAlgorithms: [KEY_ALG], contentEncryptionAlgorithms: [ENC] }));
+  if (!opened) throw new PartnerAuthError("PARTNER_DECRYPT", "The request could not be decrypted with this portal's public key.", 400);
 
-  const signature = String(req.get("X-Signature") || "").toLowerCase();
-  const path = req.originalUrl.split("?")[0];
-  const raw = req.rawBody ? req.rawBody.toString("utf8") : "";
-  const expected = hmac(partner.secret, canonicalRequest(timestamp, req.method, path, raw));
-  if (!sameHex(signature, expected)) throw new PartnerAuthError("PARTNER_SIGNATURE", "Invalid request signature.");
+  const jws = new TextDecoder().decode(opened.result.plaintext);
+  const { claims, signKid } = await verifyClaims(partner, jws, { method: req.method, path: req.originalUrl.split("?")[0] }, now);
+  if (!claims.data || typeof claims.data !== "object" || Array.isArray(claims.data)) {
+    throw new PartnerAuthError("PARTNER_CLAIMS", "data must be an object with the request fields.", 400);
+  }
+  return { partner, data: claims.data, signKid };
+}
 
-  if (seen.has(signature)) throw new PartnerAuthError("PARTNER_REPLAY", "This signed request has already been used.");
-  seen.set(signature, now + 2 * MAX_SKEW_SECONDS * 1000);
-  return partner;
+/** Verify a partner's `Authorization: Bearer <JWS>` (requests without a body). Returns { partner, signKid }. */
+async function verifyPartnerToken(req, now = Date.now()) {
+  const partner = partnerConfig(req.get("X-Partner-Id"));
+  if (!partner) throw new PartnerAuthError("PARTNER_UNKNOWN", "Unknown or unconfigured partner.");
+  const match = /^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.get("Authorization") || "");
+  if (!match) throw new PartnerAuthError("PARTNER_SIGNATURE", "Authorization: Bearer <JWS> is required.");
+  const { signKid } = await verifyClaims(partner, match[1], { method: req.method, path: req.originalUrl.split("?")[0] }, now);
+  return { partner, signKid };
+}
+
+/* ------------------------- outgoing messages ------------------------- */
+
+/** Sign with this portal's current key and encrypt to the partner's current key. */
+async function sealForPartner(partner, purpose, body, { lifetime = MAX_LIFETIME_SECONDS, now = Date.now() } = {}) {
+  const [signer] = payKeys().sign;
+  const [recipient] = partner.keys.enc;
+  if (!signer) throw new Error("This portal's signing key (keys/pay/sign.pem) is missing.");
+  const iat = Math.floor(now / 1000);
+  const claims = { iss: AUDIENCE, aud: partner.id, iat, exp: iat + lifetime, jti: randomUUID(), purpose, ...body };
+  const jws = await new jose.CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
+    .setProtectedHeader({ alg: SIGN_ALG, kid: signer.kid, typ: "JWT" })
+    .sign(signer.key);
+  return new jose.CompactEncrypt(new TextEncoder().encode(jws))
+    .setProtectedHeader({ alg: KEY_ALG, enc: ENC, kid: recipient.kid, cty: "JWT" })
+    .encrypt(recipient.publicKey);
 }
 
 /** The partner's return URL must be HTTPS on its registered origin, with no credentials. */
@@ -104,34 +235,35 @@ function allowedReturnUrl(partner, value) {
 }
 
 /**
- * Signed result appended to the partner's return URL after SBI's verified response.
- * signature = hex HMAC-SHA256(secret, `${ts}.RESULT.${merchantTxnId}|${partner_ref}|${status}|${amount}|${atrn}`)
+ * Return URL with the verified result: `?result=<JWE>`. The browser cannot read or change it.
+ * Decrypted and verified, it holds { purpose: "result", data: { merchantTxnId, partner_ref, status, amount, atrn } }.
  * atrn = SBI ePay's transaction reference (ATRN), the number that verifies the payment with SBI ePay.
  */
-function signedResultUrl(partner, returnUrl, result, now = Date.now()) {
-  const params = {
+async function resultUrl(partner, returnUrl, result, now = Date.now()) {
+  const data = {
     merchantTxnId: result.merchantTxnId,
     partner_ref: result.partnerRef,
     status: result.status,
     amount: Number(result.amount).toFixed(2),
     atrn: result.atrn || "",
-    ts: String(Math.floor(now / 1000)),
   };
-  const message = `${params.ts}.RESULT.${params.merchantTxnId}|${params.partner_ref}|${params.status}|${params.amount}|${params.atrn}`;
   const url = new URL(returnUrl);
-  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-  url.searchParams.set("signature", hmac(partner.secret, message));
+  url.searchParams.set("result", await sealForPartner(partner, "result", { data }, { lifetime: RESULT_LIFETIME_SECONDS, now }));
   return url.href;
 }
 
 module.exports = {
+  AUDIENCE,
   PARTNERS,
   PARTNER_ONLY_CATEGORIES,
   PartnerAuthError,
   partnerConfig,
-  canonicalRequest,
-  verifyPartnerRequest,
+  payKeys,
+  publicJwks,
+  keyId,
+  openPartnerRequest,
+  verifyPartnerToken,
+  sealForPartner,
   allowedReturnUrl,
-  signedResultUrl,
-  hmac,
+  resultUrl,
 };

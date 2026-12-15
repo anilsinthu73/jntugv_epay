@@ -38,6 +38,13 @@ const PROGRAMME_FEES = Object.freeze({
     }),
 });
 
+// Special supplementary examinations: a flat fee per subject (or per project), started only by the
+// Special Supplementary Examinations portal. amount must be SPECIAL_SUPPLY_FEE x subject_count.
+const SPECIAL_SUPPLY_FEE = 7500;
+const SPECIAL_SUPPLY_MAX_SUBJECTS = 20;
+const SPECIAL_SUPPLY_TYPES = Object.freeze({ SUBJECT: "Subject", PROJECT: "Project" });
+const REGULATIONS = Object.freeze(["R09", "R13", "R16", "R19", "R20", "R23", "PCI"]);
+
 // Optional text field capped at its database column size (see src/models).
 const text = (max) => z.string().trim().max(max).optional();
 
@@ -57,7 +64,8 @@ const PaymentInitiateSchema = z.object({
         "AFFILIATION",
         "HOSTEL_FEE",
         "OTHER_FEE",
-        "PROGRAMME" // partner portals only (e.g. CPDFCI)
+        "PROGRAMME", // partner portals only (e.g. CPDFCI)
+        "SPECIAL_SUPPLEMENTARY" // Special Supplementary Examinations portal only
     ]),
     payment_type: text(100),
 
@@ -79,6 +87,9 @@ const PaymentInitiateSchema = z.object({
     // Category-specific details (fee detail tables)
     payment_subtype: text(100), // certificate_type, affiliation_type, admission entry
     remarks: text(255),
+    // Special supplementary: number of subjects (or projects) paid for, and the regulation.
+    subject_count: z.number().int().min(1).max(SPECIAL_SUPPLY_MAX_SUBJECTS).optional(),
+    regulation: z.enum(REGULATIONS).optional(),
     department: text(255),
     fee_type: text(255),
     approval_letter_ref: text(255),
@@ -147,6 +158,17 @@ const PaymentInitiateSchema = z.object({
         }
     }
 
+    if (data.payment_category === "SPECIAL_SUPPLEMENTARY") {
+        if (!PROGRAMMES[data.course] || data.course === "PHD") issue("course", "Select the programme studied");
+        if (!Object.hasOwn(SPECIAL_SUPPLY_TYPES, data.payment_subtype)) issue("payment_subtype", "Must be SUBJECT or PROJECT");
+        if (!data.regulation) issue("regulation", `Regulation is required (${REGULATIONS.join(", ")})`);
+        if (!data.subject_count) {
+            issue("subject_count", `Number of subjects is required (1-${SPECIAL_SUPPLY_MAX_SUBJECTS})`);
+        } else if (data.amount !== SPECIAL_SUPPLY_FEE * data.subject_count) {
+            issue("amount", `Fee must be ${SPECIAL_SUPPLY_FEE} x ${data.subject_count} = ${SPECIAL_SUPPLY_FEE * data.subject_count}`);
+        }
+    }
+
     if (data.payment_category === "PHD_FEE" && !data.fee_type) {
         issue("fee_type", "Fee Type is required for PhD Fee");
     }
@@ -162,6 +184,13 @@ const PaymentInitiateSchema = z.object({
         // The fee (REGISTRATION / COURSE_FEE) is stored as the payment type.
         data.payment_type = data.payment_subtype;
     }
+    if (data.payment_category === "SPECIAL_SUPPLEMENTARY") {
+        const kind = SPECIAL_SUPPLY_TYPES[data.payment_subtype].toLowerCase();
+        data.payment_type = data.payment_subtype;
+        // What was paid for, kept on the order and shown on the receipt.
+        data.remarks = [`${data.subject_count} ${kind}${data.subject_count > 1 ? "s" : ""} x Rs.${SPECIAL_SUPPLY_FEE}`,
+            data.regulation, data.remarks].filter(Boolean).join("; ").slice(0, 255);
+    }
     return data;
 });
 
@@ -173,4 +202,7 @@ const PartnerFieldsSchema = z.object({
     return_url: z.string().trim().url().max(255),
 });
 
-module.exports = { PaymentInitiateSchema, PartnerFieldsSchema, CERTIFICATE_FEES, PROGRAMME_FEES, CATALOG, isAcademicYear };
+module.exports = {
+    PaymentInitiateSchema, PartnerFieldsSchema, CERTIFICATE_FEES, PROGRAMME_FEES,
+    SPECIAL_SUPPLY_FEE, SPECIAL_SUPPLY_MAX_SUBJECTS, REGULATIONS, CATALOG, isAcademicYear,
+};

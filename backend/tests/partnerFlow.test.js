@@ -1,12 +1,36 @@
-// Partner portal flow (exams.jntugv.edu.in → this portal → SBI → back to the partner), end to end through the routes.
+// Partner portal flow (partner server → this portal → SBI → back to the partner), end to end through the routes.
+// Each partner has its own key pairs; messages are JWS (ES256) inside JWE (ECDH-ES+A256KW / A256GCM).
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { generateKeyPairSync, randomUUID } = require("node:crypto");
+const jose = require("jose");
+
+const KEY_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "partner-keys-"));
+process.env.PARTNER_KEYS_DIR = KEY_DIR;
 process.env.RECEIPT_SIGNING_KEY = "unit-test-key-with-at-least-32-bytes";
-process.env.PARTNER_EXAMS_SECRET = "partner-test-secret-with-at-least-32-bytes";
 process.env.PARTNER_EXAMS_RETURN_ORIGIN = "https://exams.example.org";
-process.env.PARTNER_CPDFCI_SECRET = "cpdfci-test-secret-with-at-least-32-bytes";
 process.env.PARTNER_CPDFCI_RETURN_ORIGIN = "https://cpdfci.example.org";
+process.env.PARTNER_SPLSUPPLE_RETURN_ORIGIN = "https://exams.example.org";
 process.env.APP_BASE_URL = "https://pay.example.org";
 process.env.PAYMENTS_ENABLED = "true";
 process.env.SBI_ENVIRONMENT = "LIVE";
+
+const pair = () => generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+const pem = (key, type) => key.export({ type, format: "pem" });
+// This portal's keys, and each partner's keys (the tests play the partner).
+const PAY = { sign: pair(), enc: pair() };
+const PARTNER_KEYS = { EXAMS: { sign: pair(), enc: pair() }, CPDFCI: { sign: pair(), enc: pair() }, SPLSUPPLE: { sign: pair(), enc: pair() }, INTRUDER: { sign: pair(), enc: pair() } };
+fs.mkdirSync(path.join(KEY_DIR, "pay"), { recursive: true });
+fs.writeFileSync(path.join(KEY_DIR, "pay", "sign.pem"), pem(PAY.sign.privateKey, "pkcs8"));
+fs.writeFileSync(path.join(KEY_DIR, "pay", "enc.pem"), pem(PAY.enc.privateKey, "pkcs8"));
+for (const id of ["EXAMS", "CPDFCI", "SPLSUPPLE"]) {
+  const dir = path.join(KEY_DIR, "partners", id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "sign.pub.pem"), pem(PARTNER_KEYS[id].sign.publicKey, "spki"));
+  fs.writeFileSync(path.join(dir, "enc.pub.pem"), pem(PARTNER_KEYS[id].enc.publicKey, "spki"));
+}
+afterAll(() => fs.rmSync(KEY_DIR, { recursive: true, force: true }));
 
 jest.mock("../src/services/paymentService", () => ({
   initiate: jest.fn(),
@@ -22,16 +46,15 @@ const bodyParser = require("body-parser");
 const request = require("supertest");
 const service = require("../src/services/paymentService");
 const routes = require("../src/routes/payments");
-const { hmac, canonicalRequest } = require("../src/utils/partnerAuth");
+const { keyId } = require("../src/utils/partnerAuth");
 const { issueCheckoutToken } = require("../src/utils/checkoutToken");
 const { CERTIFICATE_FEES, PROGRAMME_FEES } = require("../src/validators/paymentValidator");
 
 const app = express();
-app.use(bodyParser.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
+app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: false }));
 app.use("/api/payment", routes);
 
-const SECRET = process.env.PARTNER_EXAMS_SECRET;
 const ORDER = "JNTUGV0123456789abcdef01234567";
 const certificateRequest = (extra = {}) => ({
   student_roll: "20VV1A0501", student_name: "Test Student", email: "s@example.org", mobile: "9876543210",
@@ -40,14 +63,42 @@ const certificateRequest = (extra = {}) => ({
   partner_ref: "EXM-2026-000123", return_url: "https://exams.example.org/payment/result", ...extra,
 });
 
-let clock = Math.floor(Date.now() / 1000);
-function signed(method, path, body, { secret = SECRET, ts = String(clock++), partner = "EXAMS" } = {}) {
-  const raw = body === undefined ? "" : JSON.stringify(body);
-  const req = request(app)[method.toLowerCase()](path)
-    .set("X-Partner-Id", partner)
-    .set("X-Timestamp", ts)
-    .set("X-Signature", hmac(secret, canonicalRequest(ts, method, path, raw)));
-  return raw ? req.set("Content-Type", "application/json").send(raw) : req;
+const enc = new TextEncoder(), dec = new TextDecoder();
+const now = () => Math.floor(Date.now() / 1000);
+
+/** What a partner sends: JWS(claims) signed with its key, inside a JWE to this portal (POST) or as a Bearer token (GET). */
+async function buildMessage(method, urlPath, data, { partner = "EXAMS", signer = partner, iat = now(), exp, jti = randomUUID(),
+  aud = "pay.jntugv.edu.in", iss = partner, htu = urlPath, encryptTo = PAY.enc.publicKey } = {}) {
+  const claims = { iss, aud, iat, exp: exp ?? iat + 120, jti, htm: method, htu, ...(data === undefined ? {} : { data }) };
+  const signKey = PARTNER_KEYS[signer].sign;
+  const jws = await new jose.CompactSign(enc.encode(JSON.stringify(claims)))
+    .setProtectedHeader({ alg: "ES256", kid: keyId(signKey.publicKey) }).sign(signKey.privateKey);
+  if (method === "GET") return jws;
+  return new jose.CompactEncrypt(enc.encode(jws))
+    .setProtectedHeader({ alg: "ECDH-ES+A256KW", enc: "A256GCM", kid: keyId(encryptTo) }).encrypt(encryptTo);
+}
+
+/** Open this portal's encrypted, signed reply as the partner would. */
+async function openReply(jwe, partner = "EXAMS", payKey = PAY.sign.publicKey) {
+  const { plaintext } = await jose.compactDecrypt(jwe, PARTNER_KEYS[partner].enc.privateKey);
+  const { payload, protectedHeader } = await jose.compactVerify(dec.decode(plaintext), payKey);
+  return { claims: JSON.parse(dec.decode(payload)), header: protectedHeader };
+}
+
+async function send(method, urlPath, message, partner) {
+  let req = request(app)[method.toLowerCase()](urlPath).set("X-Partner-Id", partner);
+  req = method === "GET" ? req.set("Authorization", `Bearer ${message}`) : req.set("Content-Type", "application/jose").send(message);
+  const res = await req;
+  if (!String(res.headers["content-type"] || "").startsWith("application/jose")) return { status: res.status, body: res.body, plain: true };
+  const { claims } = await openReply(res.text, partner);
+  expect(claims.status).toBe(res.status);
+  return { status: res.status, body: claims.data, claims };
+}
+
+/** A signed (and, for POST, encrypted) partner request; the reply is decrypted and verified. */
+async function signed(method, urlPath, data, opts = {}) {
+  const partner = opts.partner || "EXAMS";
+  return send(method, urlPath, await buildMessage(method, urlPath, data, opts), partner);
 }
 
 beforeEach(() => {
@@ -69,38 +120,58 @@ describe("partner initiate", () => {
   });
 
   test.each([
-    ["wrong secret", { secret: "another-secret-that-is-also-32-bytes-long" }],
-    ["old timestamp", { ts: String(Math.floor(Date.now() / 1000) - 3600) }],
-    ["unknown partner", { partner: "HOSTEL" }],
-  ])("rejects a request with a %s", async (_, opts) => {
+    ["another key's signature", { signer: "INTRUDER" }, "PARTNER_SIGNATURE"],
+    ["old iat", { iat: now() - 3600 }, "PARTNER_TIMESTAMP"],
+    ["lifetime over 5 minutes", { exp: now() + 3600 }, "PARTNER_TIMESTAMP"],
+    ["wrong audience", { aud: "someone-else" }, "PARTNER_CLAIMS"],
+    ["iss of another partner", { iss: "CPDFCI" }, "PARTNER_CLAIMS"],
+    ["token made for another path", { htu: "/api/payment/partner/status/x" }, "PARTNER_CLAIMS"],
+    ["short jti", { jti: "1" }, "PARTNER_CLAIMS"],
+    ["unknown partner", { partner: "HOSTEL", signer: "EXAMS" }, "PARTNER_UNKNOWN"],
+  ])("rejects a request with %s", async (_, opts, code) => {
     const res = await signed("POST", "/api/payment/initiate", certificateRequest(), opts);
     expect(res.status).toBe(401);
+    expect(res.plain).toBe(true);
+    expect(res.body.code).toBe(code);
     expect(service.initiatePartner).not.toHaveBeenCalled();
   });
 
-  test("rejects a body changed after signing", async () => {
-    const ts = String(clock++);
-    const raw = JSON.stringify(certificateRequest());
-    const res = await request(app).post("/api/payment/initiate")
-      .set("X-Partner-Id", "EXAMS").set("X-Timestamp", ts)
-      .set("X-Signature", hmac(SECRET, canonicalRequest(ts, "POST", "/api/payment/initiate", raw)))
-      .set("Content-Type", "application/json").send(raw.replace('"amount":250', '"amount":1'));
-    expect(res.status).toBe(401);
-    expect(res.body.code).toBe("PARTNER_SIGNATURE");
+  test("refuses a plain JSON body: requests must be encrypted", async () => {
+    const res = await request(app).post("/api/payment/initiate").set("X-Partner-Id", "EXAMS").send(certificateRequest());
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("PARTNER_ENCRYPTION_REQUIRED");
   });
 
-  test("rejects the same signed request twice", async () => {
+  test("refuses a request encrypted to another key, or changed in transit", async () => {
+    const other = await buildMessage("POST", "/api/payment/initiate", certificateRequest(), { encryptTo: PARTNER_KEYS.INTRUDER.enc.publicKey });
+    expect((await send("POST", "/api/payment/initiate", other, "EXAMS")).body.code).toBe("PARTNER_DECRYPT");
+    const jwe = (await buildMessage("POST", "/api/payment/initiate", certificateRequest())).split(".");
+    jwe[3] = (jwe[3][0] === "A" ? "B" : "A") + jwe[3].slice(1); // flip ciphertext
+    const res = await send("POST", "/api/payment/initiate", jwe.join("."), "EXAMS");
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("PARTNER_DECRYPT");
+    expect(service.initiatePartner).not.toHaveBeenCalled();
+  });
+
+  test("rejects the same request (jti) twice", async () => {
     service.initiatePartner.mockResolvedValue({ merchantTxnId: ORDER });
-    const ts = String(clock++);
-    const raw = JSON.stringify(certificateRequest());
-    const send = () => request(app).post("/api/payment/initiate")
-      .set("X-Partner-Id", "EXAMS").set("X-Timestamp", ts)
-      .set("X-Signature", hmac(SECRET, canonicalRequest(ts, "POST", "/api/payment/initiate", raw)))
-      .set("Content-Type", "application/json").send(raw);
-    expect((await send()).status).toBe(201);
-    const again = await send();
+    const message = await buildMessage("POST", "/api/payment/initiate", certificateRequest());
+    expect((await send("POST", "/api/payment/initiate", message, "EXAMS")).status).toBe(201);
+    const again = await send("POST", "/api/payment/initiate", message, "EXAMS");
     expect(again.status).toBe(401);
     expect(again.body.code).toBe("PARTNER_REPLAY");
+  });
+
+  test("the reply is signed by this portal and readable only by the partner", async () => {
+    service.initiatePartner.mockResolvedValue({ merchantTxnId: ORDER });
+    const message = await buildMessage("POST", "/api/payment/initiate", certificateRequest());
+    const res = await request(app).post("/api/payment/initiate").set("X-Partner-Id", "EXAMS").set("Content-Type", "application/jose").send(message);
+    expect(res.headers["content-type"]).toMatch(/^application\/jose/);
+    expect(res.text).not.toContain(ORDER);
+    await expect(jose.compactDecrypt(res.text, PARTNER_KEYS.CPDFCI.enc.privateKey)).rejects.toThrow();
+    const { claims, header } = await openReply(res.text);
+    expect(header).toMatchObject({ alg: "ES256", kid: keyId(PAY.sign.publicKey) });
+    expect(claims).toMatchObject({ iss: "pay.jntugv.edu.in", aud: "EXAMS", purpose: "response", status: 201, data: { merchantTxnId: ORDER } });
   });
 
   test.each([
@@ -178,9 +249,11 @@ describe("return to the partner", () => {
     expect(res.status).toBe(303);
     const url = new URL(res.headers.location);
     expect(url.origin + url.pathname).toBe("https://exams.example.org/payment/result");
-    const p = Object.fromEntries(url.searchParams);
-    expect(p).toMatchObject({ merchantTxnId: ORDER, partner_ref: "EXM-2026-000123", status: "SUCCESS", amount: "250.00", atrn: "5386708540212" });
-    expect(p.signature).toBe(hmac(SECRET, `${p.ts}.RESULT.${ORDER}|EXM-2026-000123|SUCCESS|250.00|5386708540212`));
+    expect([...url.searchParams.keys()]).toEqual(["result"]);
+    expect(res.headers.location).not.toContain(ORDER);
+    const { claims } = await openReply(url.searchParams.get("result"));
+    expect(claims).toMatchObject({ iss: "pay.jntugv.edu.in", aud: "EXAMS", purpose: "result" });
+    expect(claims.data).toEqual({ merchantTxnId: ORDER, partner_ref: "EXM-2026-000123", status: "SUCCESS", amount: "250.00", atrn: "5386708540212" });
   });
 
   test("this portal's own orders still go to the receipt page", async () => {
@@ -215,13 +288,12 @@ describe("partner status", () => {
 });
 
 describe("CPDFCI partner (programme fees)", () => {
-  const CP_SECRET = process.env.PARTNER_CPDFCI_SECRET;
   const cpdfci = (extra = {}) => ({
     student_roll: "CPDFCI-2027-0001", student_name: "Test Applicant", email: "a@example.org", mobile: "9876543210",
     course: "CPDFCI", college_code: "VV", payment_category: "PROGRAMME", payment_subtype: "REGISTRATION",
     amount: 500, partner_ref: "CPDFCI-2027-0001-REG", return_url: "https://cpdfci.example.org/api/payments/return", ...extra,
   });
-  const send = body => signed("POST", "/api/payment/initiate", body, { secret: CP_SECRET, partner: "CPDFCI" });
+  const send = body => signed("POST", "/api/payment/initiate", body, { partner: "CPDFCI" });
 
   test("fee table is registration 500 and course fee 12000", () => {
     expect(PROGRAMME_FEES.CPDFCI.fees.REGISTRATION.amount).toBe(500);
@@ -255,8 +327,8 @@ describe("CPDFCI partner (programme fees)", () => {
     expect((await signed("POST", "/api/payment/initiate", cpdfci({ return_url: "https://exams.example.org/r" }))).body.code).toBe("PARTNER_CATEGORY");
   });
 
-  test("a CPDFCI request signed with the exams secret is rejected", async () => {
-    const res = await signed("POST", "/api/payment/initiate", cpdfci(), { partner: "CPDFCI" });
+  test("a CPDFCI request signed with the exams key is rejected", async () => {
+    const res = await signed("POST", "/api/payment/initiate", cpdfci(), { partner: "CPDFCI", signer: "EXAMS" });
     expect(res.status).toBe(401);
   });
 
@@ -265,5 +337,99 @@ describe("CPDFCI partner (programme fees)", () => {
     const res = await request(app).post("/api/payment/initiate").send(body);
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("PARTNER_ONLY");
+  });
+});
+
+describe("Special Supplementary Examinations partner", () => {
+  const special = (extra = {}) => ({
+    student_roll: "22VV1D5801", student_name: "Test Candidate", email: "c@example.org", mobile: "9876543210",
+    course: "MTECH", payment_category: "SPECIAL_SUPPLEMENTARY", payment_subtype: "SUBJECT", regulation: "R20",
+    subject_count: 3, amount: 22500, partner_ref: "SPL-2026-000045",
+    return_url: "https://exams.example.org/specialsupple/payment/result", ...extra,
+  });
+  const send = (body, opts = {}) => signed("POST", "/api/payment/initiate", body, { partner: "SPLSUPPLE", ...opts });
+
+  test("3 subjects at 7,500 each creates an order and records what was paid for", async () => {
+    service.initiatePartner.mockResolvedValue({ merchantTxnId: ORDER });
+    const res = await send(special());
+    expect(res.status).toBe(201);
+    expect(res.body.amount).toBe("22500.00");
+    expect(service.initiatePartner.mock.calls[0][0]).toMatchObject({
+      payment_category: "SPECIAL_SUPPLEMENTARY", payment_type: "SUBJECT", course: "MTECH", remarks: "3 subjects x Rs.7500; R20",
+    });
+    expect(service.initiatePartner.mock.calls[0][1]).toMatchObject({ id: "SPLSUPPLE", ref: "SPL-2026-000045" });
+  });
+
+  test("a project is charged 7,500", async () => {
+    service.initiatePartner.mockResolvedValue({ merchantTxnId: ORDER });
+    expect((await send(special({ payment_subtype: "PROJECT", subject_count: 1, amount: 7500 }))).status).toBe(201);
+  });
+
+  test.each([
+    ["amount not a multiple of the subjects", { amount: 7500 }, "amount"],
+    ["no subject count", { subject_count: undefined }, "subject_count"],
+    ["too many subjects", { subject_count: 21, amount: 157500 }, "subject_count"],
+    ["unknown regulation", { regulation: "R99" }, "regulation"],
+    ["Ph.D.", { course: "PHD" }, "course"],
+    ["unknown subtype", { payment_subtype: "LAB" }, "payment_subtype"],
+    ["foreign return URL", { return_url: "https://cpdfci.example.org/x" }, "return_url"],
+  ])("rejects %s", async (_label, change, field) => {
+    const res = await send(special(change));
+    expect(res.status).toBe(400);
+    expect(res.body.details.map(d => d.path[0])).toContain(field);
+    expect(service.initiatePartner).not.toHaveBeenCalled();
+  });
+
+  test("other partners and the public form cannot start special supplementary payments", async () => {
+    expect((await signed("POST", "/api/payment/initiate", special())).body.code).toBe("PARTNER_CATEGORY");
+    expect((await send(special(), { signer: "EXAMS" })).status).toBe(401);
+    const { partner_ref, return_url, ...body } = special();
+    expect((await request(app).post("/api/payment/initiate").send(body)).body.code).toBe("PARTNER_ONLY");
+  });
+});
+
+describe("key rotation and published keys", () => {
+  const examsDir = path.join(KEY_DIR, "partners", "EXAMS");
+  const payDir = path.join(KEY_DIR, "pay");
+  afterEach(() => {
+    for (const f of [path.join(examsDir, "sign.next.pub.pem"), path.join(payDir, "enc.next.pem"), path.join(payDir, "sign.next.pem")]) fs.rmSync(f, { force: true });
+  });
+
+  test("a partner's next signing key is accepted alongside the current one, and only once installed", async () => {
+    service.initiatePartner.mockResolvedValue({ merchantTxnId: ORDER });
+    expect((await signed("POST", "/api/payment/initiate", certificateRequest(), { signer: "INTRUDER" })).status).toBe(401);
+    fs.writeFileSync(path.join(examsDir, "sign.next.pub.pem"), pem(PARTNER_KEYS.INTRUDER.sign.publicKey, "spki"));
+    expect((await signed("POST", "/api/payment/initiate", certificateRequest(), { signer: "INTRUDER" })).status).toBe(201);
+    expect((await signed("POST", "/api/payment/initiate", certificateRequest())).status).toBe(201);
+  });
+
+  test("requests encrypted to this portal's next key are decrypted during a rotation", async () => {
+    service.initiatePartner.mockResolvedValue({ merchantTxnId: ORDER });
+    const next = pair();
+    const message = await buildMessage("POST", "/api/payment/initiate", certificateRequest(), { encryptTo: next.publicKey });
+    expect((await send("POST", "/api/payment/initiate", message, "EXAMS")).body.code).toBe("PARTNER_DECRYPT");
+    fs.writeFileSync(path.join(payDir, "enc.next.pem"), pem(next.privateKey, "pkcs8"));
+    const again = await buildMessage("POST", "/api/payment/initiate", certificateRequest(), { encryptTo: next.publicKey });
+    expect((await send("POST", "/api/payment/initiate", again, "EXAMS")).status).toBe(201);
+  });
+
+  test("JWKS lists current and next public keys only, with their key IDs", async () => {
+    fs.writeFileSync(path.join(payDir, "sign.next.pem"), pem(pair().privateKey, "pkcs8"));
+    const res = await request(app).get("/api/payment/partner/jwks.json");
+    expect(res.status).toBe(200);
+    expect(res.body.keys).toHaveLength(3);
+    expect(res.body.keys[0]).toMatchObject({ kty: "EC", crv: "P-256", use: "sig", alg: "ES256", kid: keyId(PAY.sign.publicKey) });
+    expect(res.body.keys.map(k => k.use)).toEqual(["sig", "sig", "enc"]);
+    for (const k of res.body.keys) expect(k).not.toHaveProperty("d");
+  });
+
+  test("a partner without installed public keys is switched off", async () => {
+    fs.renameSync(examsDir, examsDir + ".off");
+    try {
+      const res = await signed("POST", "/api/payment/initiate", certificateRequest());
+      expect(res.body.code).toBe("PARTNER_UNKNOWN");
+    } finally {
+      fs.renameSync(examsDir + ".off", examsDir);
+    }
   });
 });

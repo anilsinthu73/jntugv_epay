@@ -1,4 +1,5 @@
 const express = require("express");
+const bodyParser = require("body-parser");
 const router = express.Router();
 const paymentController = require("../controllers/paymentController");
 const { livePaymentsEnabled } = require("../config/production");
@@ -21,9 +22,12 @@ function requireLivePayments(req, res, next) {
   return res.status(503).json({ error: "Payments are temporarily unavailable.", code: "PAYMENTS_UNAVAILABLE" });
 }
 
-router.post("/initiate", initiateLimits, requireLivePayments, paymentController.initiatePayment);
+// Partner portals send an encrypted JOSE body (Content-Type: application/jose); see utils/partnerAuth.js.
+const joseBody = bodyParser.text({ type: "application/jose", limit: "32kb" });
+router.post("/initiate", initiateLimits, requireLivePayments, joseBody, paymentController.initiatePayment);
 router.get("/checkout/:token", readLimit, requireLivePayments, paymentController.checkout);
 router.get("/partner/status/:merchantTxnId", partnerLimit, paymentController.partnerStatus);
+router.get("/partner/jwks.json", readLimit, paymentController.partnerJwks);
 router.get("/initiate", (req, res) => res.set("Allow", "POST").status(405).json({ error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }));
 router.post("/callback", bankNotifyLimit, paymentController.callbackHandler);
 router.post("/sbipush-response", bankNotifyLimit, paymentController.callbackHandler);

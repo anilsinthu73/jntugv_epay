@@ -3,7 +3,10 @@ const { issueReceipt, canReadReceipt } = require("../utils/receiptAccess");
 const logger = require("../utils/logger");
 
 const { PaymentInitiateSchema, PartnerFieldsSchema, PROGRAMME_FEES } = require("../validators/paymentValidator");
-const { verifyPartnerRequest, allowedReturnUrl, signedResultUrl, partnerConfig, PARTNER_ONLY_CATEGORIES } = require("../utils/partnerAuth");
+const {
+  openPartnerRequest, verifyPartnerToken, sealForPartner, allowedReturnUrl, resultUrl, partnerConfig, publicJwks,
+  PARTNER_ONLY_CATEGORIES,
+} = require("../utils/partnerAuth");
 const { issueCheckoutToken, readCheckoutToken } = require("../utils/checkoutToken");
 const { openServices } = require("../config/services");
 
@@ -17,6 +20,28 @@ function bankReference(gatewayResponse) {
 }
 
 const apiError = (res, status, code, error, extra = {}) => res.status(status).json({ error, code, ...extra });
+
+// Partner authentication failures are answered in plain JSON (nothing to encrypt to an unverified sender).
+function partnerAuthFailed(res, err) {
+  if (err.name !== "PartnerAuthError") {
+    logger.error("partner.auth.failed", { errorName: err.name });
+    return apiError(res, 500, "PARTNER_AUTH_UNAVAILABLE", "Partner authentication is unavailable.");
+  }
+  logger.warn("partner.auth.rejected", { errorCode: err.code });
+  return apiError(res, err.status || 401, err.code, err.message);
+}
+
+// Every reply to a verified partner is signed by this portal and encrypted to the partner (application/jose).
+async function partnerReply(res, partner, status, body) {
+  let jwe;
+  try {
+    jwe = await sealForPartner(partner, "response", { status, data: body });
+  } catch (err) {
+    logger.error("partner.reply.seal_failed", { errorName: err.name });
+    return apiError(res, 500, "PARTNER_REPLY_UNAVAILABLE", "The reply could not be signed and encrypted.");
+  }
+  return res.status(status).type("application/jose").send(jwe);
+}
 
 exports.initiatePayment = async (req, res) => {
   // Signed server-to-server request from a partner portal (e.g. exams.jntugv.edu.in).
@@ -44,39 +69,39 @@ exports.initiatePayment = async (req, res) => {
 };
 
 async function initiatePartnerPayment(req, res) {
-  let partner;
+  let partner, fields, signKid;
   try {
-    partner = verifyPartnerRequest(req);
+    ({ partner, data: fields, signKid } = await openPartnerRequest(req));
   } catch (err) {
-    logger.warn("partner.auth.rejected", { errorCode: err.code });
-    return apiError(res, err.status || 401, err.code || "PARTNER_UNAUTHORIZED", "Partner request rejected.");
+    return partnerAuthFailed(res, err);
   }
+  const reply = (status, code, error, extra = {}) => partnerReply(res, partner, status, { error, code, ...extra });
   try {
-    const data = PaymentInitiateSchema.parse(req.body);
-    const extra = PartnerFieldsSchema.parse(req.body);
+    const data = PaymentInitiateSchema.parse(fields);
+    const extra = PartnerFieldsSchema.parse(fields);
     if (!partner.categories.includes(data.payment_category)) {
-      return apiError(res, 403, "PARTNER_CATEGORY", "This partner may not collect this fee category.");
+      return reply(403, "PARTNER_CATEGORY", "This partner may not collect this fee category.");
     }
     if (data.payment_category === "PROGRAMME") {
       // Each fee has its own partner_ref: <application no.><suffix>, e.g. CPDFCI-2027-0001-REG.
       const expected = data.student_roll + PROGRAMME_FEES[data.course].fees[data.payment_subtype].refSuffix;
       if (extra.partner_ref !== expected) {
-        return apiError(res, 400, "VALIDATION_ERROR", "Validation Error", {
+        return reply(400, "VALIDATION_ERROR", "Validation Error", {
           details: [{ code: "custom", message: `partner_ref must be ${expected}`, path: ["partner_ref"] }],
         });
       }
     }
     const returnUrl = allowedReturnUrl(partner, extra.return_url);
     if (!returnUrl) {
-      return apiError(res, 400, "VALIDATION_ERROR", "Validation Error", {
+      return reply(400, "VALIDATION_ERROR", "Validation Error", {
         details: [{ code: "custom", message: `return_url must be HTTPS on ${partner.returnOrigin}`, path: ["return_url"] }],
       });
     }
     const { merchantTxnId } = await paymentService.initiatePartner(data, { id: partner.id, ref: extra.partner_ref, returnUrl });
     const { token, expiresAt } = issueCheckoutToken(merchantTxnId);
     const base = (process.env.APP_BASE_URL || "").replace(/\/$/, "");
-    logger.info("partner.payment.created", { partner: partner.id });
-    return res.status(201).json({
+    logger.info("partner.payment.created", { partner: partner.id, signKid });
+    return partnerReply(res, partner, 201, {
       merchantTxnId,
       partner_ref: extra.partner_ref,
       amount: Number(data.amount).toFixed(2),
@@ -84,11 +109,11 @@ async function initiatePartnerPayment(req, res) {
       expires_at: expiresAt,
     });
   } catch (err) {
-    if (err.name === "ZodError") return apiError(res, 400, "VALIDATION_ERROR", "Validation Error", { details: err.issues });
-    if (err.code === "ALREADY_PAID") return apiError(res, 409, "ALREADY_PAID", err.message, { merchantTxnId: err.merchantTxnId });
-    if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return apiError(res, 503, "FEE_SETTLEMENT_UNAVAILABLE", err.message);
+    if (err.name === "ZodError") return reply(400, "VALIDATION_ERROR", "Validation Error", { details: err.issues });
+    if (err.code === "ALREADY_PAID") return reply(409, "ALREADY_PAID", err.message, { merchantTxnId: err.merchantTxnId });
+    if (err.code === "FEE_SETTLEMENT_UNAVAILABLE") return reply(503, "FEE_SETTLEMENT_UNAVAILABLE", err.message);
     logger.error("partner.payment.failed", { errorName: err.name, errorCode: err.code });
-    return apiError(res, 500, "INITIATION_FAILED", "Failed to initiate payment");
+    return reply(500, "INITIATION_FAILED", "Failed to initiate payment");
   }
 }
 
@@ -115,21 +140,20 @@ exports.checkout = async (req, res) => {
 exports.partnerStatus = async (req, res) => {
   let partner;
   try {
-    partner = verifyPartnerRequest(req);
+    ({ partner } = await verifyPartnerToken(req));
   } catch (err) {
-    logger.warn("partner.auth.rejected", { errorCode: err.code });
-    return apiError(res, err.status || 401, err.code || "PARTNER_UNAUTHORIZED", "Partner request rejected.");
+    return partnerAuthFailed(res, err);
   }
   try {
     const id = req.params.merchantTxnId;
     let order = /^JNTUGV[a-z0-9]{1,64}$/i.test(id) ? await paymentService.getPartnerOrder(id) : null;
-    if (!order || order.partner_id !== partner.id) return apiError(res, 404, "ORDER_NOT_FOUND", "Order not found.");
+    if (!order || order.partner_id !== partner.id) return partnerReply(res, partner, 404, { error: "Order not found.", code: "ORDER_NOT_FOUND" });
     if (["INITIATED", "PENDING"].includes(order.status)) {
       await paymentService.verifyTransactionWithBank(id).catch(err =>
         logger.warn("partner.status.bank_check_failed", { errorName: err.name, errorCode: err.code }));
       order = await paymentService.getPartnerOrder(id);
     }
-    return res.json({
+    return partnerReply(res, partner, 200, {
       merchantTxnId: order.merchantTxnId,
       partner_ref: order.partner_ref,
       status: order.status,
@@ -143,7 +167,17 @@ exports.partnerStatus = async (req, res) => {
     });
   } catch (err) {
     logger.error("partner.status.failed", { errorName: err.name, errorCode: err.code });
-    return apiError(res, 500, "STATUS_UNAVAILABLE", "Unable to fetch status");
+    return partnerReply(res, partner, 500, { error: "Unable to fetch status", code: "STATUS_UNAVAILABLE" });
+  }
+};
+
+// This portal's public keys (signature verification and encryption), for partner portals.
+exports.partnerJwks = (req, res) => {
+  try {
+    res.set("Cache-Control", "public, max-age=300").json(publicJwks());
+  } catch (err) {
+    logger.error("partner.jwks.failed", { errorName: err.name });
+    apiError(res, 500, "JWKS_UNAVAILABLE", "Public keys are unavailable.");
   }
 };
 
@@ -192,7 +226,7 @@ exports.clientReturnHandler = async (req, res) => {
     const partner = order?.partner_id && partnerConfig(order.partner_id);
     const back = partner && allowedReturnUrl(partner, order.partner_return_url);
     if (back) {
-      return res.redirect(303, signedResultUrl(partner, back, {
+      return res.redirect(303, await resultUrl(partner, back, {
         merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
         status: order.status, amount: order.amount, atrn: order.bankTxnId,
       }));

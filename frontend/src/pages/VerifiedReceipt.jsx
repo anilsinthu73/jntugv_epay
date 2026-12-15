@@ -237,6 +237,7 @@ const CATEGORY_LABELS = {
   HOSTEL_FEE: "Hostel fee",
   OTHER_FEE: "Challan / miscellaneous fee",
   PROGRAMME: "Programme fee",
+  SPECIAL_SUPPLEMENTARY: "Special supplementary examination fee",
 };
 // Partner programmes (payment_category PROGRAMME); fee codes are stored as the payment type.
 const PARTNER_PROGRAMMES = {
@@ -293,6 +294,9 @@ function particularRows(r) {
       rows.push(["Course", course?.name]);
       break;
     }
+    case "SPECIAL_SUPPLEMENTARY":
+      rows.push(["Examination", "Special supplementary examination"], ["Fee for", r.payment_type && formatCategory(r.payment_type)]);
+      break;
     case "PROGRAMME":
       rows.push(["Fee for", PARTNER_PROGRAMMES[r.course]?.fees[r.payment_type] || (r.payment_type && formatCategory(r.payment_type))]);
       break;

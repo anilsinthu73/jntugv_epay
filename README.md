@@ -2,7 +2,7 @@
 # JNTU-GV Payments System
 
 ## Overview
-This is the official payment system for JNTU-GV, handling admission, Ph.D., certificate course, affiliation, hostel and other University fees. Degree-certificate fees are started from exams.jntugv.edu.in, and CPDFCI registration and course fees from the CPDFCI admissions portal, and paid here ([docs/partner-integration.md](docs/partner-integration.md)); examination fees are not collected on this portal.
+This is the official payment system for JNTU-GV, handling admission, Ph.D., certificate course, affiliation, hostel and other University fees. Degree-certificate fees are started from exams.jntugv.edu.in, CPDFCI registration and course fees from the CPDFCI admissions portal, and special supplementary examination fees from the Special Supplementary Examinations portal, and paid here ([docs/partner-integration.md](docs/partner-integration.md)); examination fees are not collected on this portal.
 The application consists of a React frontend and a Node.js/Express backend.
 
 ## Tech Stack
@@ -92,9 +92,11 @@ docs/                       Bank reference material and notices (internal audits
 4. **Browser return**: SBI returns to `/api/payment/success` or `/api/payment/failure`; both routes verify the order with the bank before redirecting to the matching frontend result page.
 5. **Server callback**: SBI separately calls `/api/payment/callback` (`SBI_PUSH_URL`) to trigger verification.
 
-Degree certificates: the examination portal's server sends a signed request to `/api/payment/initiate`, redirects the
-student to the returned `/pay/<token>` link, and after step 4 the student is sent back to the examination portal with a
-signed result. See [docs/partner-integration.md](docs/partner-integration.md).
+Partner portals (degree certificates, special supplementary examinations, CPDFCI): the partner's server sends a signed,
+encrypted request (public-key JOSE, no shared secrets) to `/api/payment/initiate`, redirects the student to the returned
+`/pay/<token>` link, and after step 4 the student is sent back with a signed, encrypted result. See
+[docs/partner-integration.md](docs/partner-integration.md); keys are managed with `backend/scripts/partner-keys.js` under
+[docs/partner-key-policy.md](docs/partner-key-policy.md).
 
 ## Debugging
 - Logs: `pm2 logs jntugv-epay-backend` (JSON lines). Key events: `payment.gateway_redirect.prepared`, `payment.initiation.failed`, `payment.hosted_form.failed`, `payment.return.decrypt.failed`, `payment.return.verified`, `payment.callback.verified`.

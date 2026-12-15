@@ -15,6 +15,7 @@ import { SITE } from "../config/site";
 const PARTNERS = {
   EXAMS: { name: "Examination portal", url: SITE.examsPortal, label: SITE.examsPortalLabel },
   CPDFCI: { name: "CPDFCI admissions portal", url: SITE.cpdfciPortal, label: SITE.cpdfciPortalLabel },
+  SPLSUPPLE: { name: "Special Supplementary Examinations portal", url: SITE.specialSupplePortal, label: SITE.examsPortalLabel },
 };
 
 const maskRoll = roll => (roll && roll.length > 4 ? roll.slice(0, 2) + "•".repeat(roll.length - 6) + roll.slice(-4) : roll);
@@ -87,6 +88,13 @@ export function Checkout() {
     ["Programme", summary.programme_name],
     ["Fee for", summary.fee_name],
     ["Payment ref.", summary.partner_ref],
+    ["Order no.", summary.merchantTxnId],
+  ] : summary.payment_category === "SPECIAL_SUPPLEMENTARY" ? [
+    ["Name", summary.student_name],
+    ["Hall ticket", maskRoll(summary.student_roll)],
+    ["Programme", PROGRAMMES[summary.course]?.name || summary.course],
+    ["Fee for", `Special supplementary examination (${summary.remarks})`],
+    ["Application no.", summary.partner_ref],
     ["Order no.", summary.merchantTxnId],
   ] : [
     ["Name", summary.student_name],
