@@ -126,7 +126,7 @@ For privacy-related queries, concerns or clarification, users may contact:
 **Jawaharlal Nehru Technological University Gurajada, Vizianagaram (JNTU-GV)**  
 Dwarapudi, Vizianagaram, Andhra Pradesh – 535 003, India.
 
-**Email:** support@jntugv.edu.in  
+**Email:** support.epay@jntugv.edu.in  
 **Website:** https://jntugv.edu.in
 
 ---

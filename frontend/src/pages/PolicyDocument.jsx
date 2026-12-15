@@ -7,12 +7,12 @@ function headingId(heading) {
 }
 
 function inline(text) {
-  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|https:\/\/\S+|support@jntugv\.edu\.in)/g)
+  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|https:\/\/\S+|support\.epay@jntugv\.edu\.in)/g)
     .map((part, index) => {
       if (part.startsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
       if (part.startsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
       if (part.startsWith("https://")) return <a key={index} className="underline" href={part}>{part}</a>;
-      if (part === "support@jntugv.edu.in") return <a key={index} className="underline" href={`mailto:${part}`}>{part}</a>;
+      if (part === "support.epay@jntugv.edu.in") return <a key={index} className="underline" href={`mailto:${part}`}>{part}</a>;
       return part;
     });
 }

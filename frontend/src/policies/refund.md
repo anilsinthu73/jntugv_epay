@@ -136,7 +136,7 @@ For payment-related issues, refund requests and transaction clarification, users
 **Jawaharlal Nehru Technological University Gurajada, Vizianagaram (JNTU-GV)**  
 Dwarapudi, Vizianagaram, Andhra Pradesh – 535 003, India.
 
-**Email:** support@jntugv.edu.in  
+**Email:** support.epay@jntugv.edu.in  
 **Website:** https://pay.jntugv.edu.in
 
 Users are requested to mention their Transaction ID, Payment Reference Number and relevant registration details in all payment-related communications.

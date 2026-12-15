@@ -115,3 +115,12 @@
   .adm-toggle, .adm-form-row { grid-template-columns: 1fr; }
   .adm-grid2, .adm-partners { grid-template-columns: 1fr; }
 }
+/* first sign-in setup */
+.adm-pw { display: flex; gap: 6px; }
+.adm-pw input { flex: 1; min-width: 0; }
+.adm-pw-toggle { flex: none; border: 1px solid var(--line, #cbd5e1); background: #fff; border-radius: 6px; padding: 0 12px; font-size: .8rem; cursor: pointer; }
+.adm-hint { font-weight: 400; color: var(--muted); font-size: .78rem; }
+.adm-setup { width: min(480px, 100%); }
+.adm-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: .35rem; font-size: .92rem; }
+.adm-qr { align-self: center; width: 220px; height: 220px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px; }
+.adm-key { letter-spacing: .08em; user-select: all; }

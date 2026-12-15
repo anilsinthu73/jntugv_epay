@@ -5,7 +5,7 @@ export const SITE = {
   portal: "e-Payment Portal",
   website: "https://jntugv.edu.in",
   websiteLabel: "jntugv.edu.in",
-  supportEmail: "support@jntugv.edu.in",
+  supportEmail: "support.epay@jntugv.edu.in",
   developer: "Software Development Cell, JNTU-GV",
   gateway: "SBI ePay",
   // Examination and degree-certificate fees are applied for and paid from the examination portal.

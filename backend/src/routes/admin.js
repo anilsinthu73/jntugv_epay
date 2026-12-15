@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const admin = require("../controllers/adminController");
-const { requireAdmin, requireRole } = require("../middleware/adminAuth");
+const { requireAdmin, requireSetup, requireRole } = require("../middleware/adminAuth");
 const { rateLimit } = require("../middleware/rateLimit");
 
 const loginLimit = rateLimit({ name: "admin_login", windowMs: 15 * 60 * 1000, max: 10 });
@@ -16,10 +16,13 @@ router.use((req, res, next) => {
 router.use(adminLimit);
 
 router.post("/login", loginLimit, admin.login);
+// First sign-in only: show the authenticator QR code, then set a new password with the first code.
+router.get("/setup", requireSetup, admin.setupStart);
+router.post("/setup", loginLimit, requireSetup, admin.setupFinish);
+router.post("/logout", admin.logout); // works for setup and full sessions
 router.use(requireAdmin);
 const canChange = requireRole("admin");
 
-router.post("/logout", admin.logout);
 router.get("/me", admin.me);
 router.get("/overview", admin.overview);
 router.get("/payments", admin.payments);

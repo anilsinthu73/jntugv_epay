@@ -20,6 +20,8 @@ const send = (method, url, data) => client.request({ method, url: `/api/admin${u
 export const adminApi = {
   login: body => send("post", "/login", body),
   logout: () => send("post", "/logout"),
+  setupStart: () => get("/setup"),
+  setupFinish: body => send("post", "/setup", body),
   me: () => get("/me"),
   overview: () => get("/overview"),
   payments: params => get("/payments", params),

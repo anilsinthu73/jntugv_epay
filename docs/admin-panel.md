@@ -9,21 +9,40 @@ There is no sign-up page. Accounts are made on the server by the Software Develo
 
 ```bash
 cd backend
-node scripts/admin-users.js create registrar --role admin --name "Registrar Office" --email registrar@jntugv.edu.in
+node scripts/admin-users.js create registrar --role admin --name "Registrar Office" --email registrar@jntugv.edu.in --send
 node scripts/admin-users.js create accounts1 --role viewer --name "Accounts Section"
+node scripts/admin-users.js create epay@jntugv.edu.in --role admin --send     # email as username
 node scripts/admin-users.js list
 ```
 
-`create` prints a one-time password and an authenticator key **once**. Give them to the person in person or
-by phone, never by email or chat. They add the key to Google Authenticator or Microsoft Authenticator
-(Add account > Enter a setup key > Time based) and sign in with username, password and the 6-digit code.
+`create` makes a **one-time password** (temporary password), valid for 72 hours, for the first set-up only.
+With `--send` it is mailed from the support mailbox (support.epay@jntugv.edu.in) to the account's University
+email and not printed. The mail is addressed to the admin by name (`--name`) and contains the account details
+(name, username, role, "requested by" from `--by`, sign-in page, validity), the temporary password, and the
+step-by-step first sign-in procedure including the authenticator (OTP) set-up. The authenticator key is never
+mailed; it is shown only on screen at the first sign-in. Without
+`--send`, or when mail is not set up, it is printed once; give it to the person in person or by phone.
+
+First sign-in, at `/admin`:
+1. Username and the one-time password; leave the code empty.
+2. The panel shows a **QR code**. Scan it with Google Authenticator or Microsoft Authenticator (or type the
+   key shown under "Can't scan?").
+3. Choose a new password (at least 12 characters), enter it twice, and enter the 6-digit code from the app.
+
+After that, every sign-in is username + password + the 6-digit code. Until setup is finished the account can
+open only the setup screen; the setup screen expires after 15 minutes. When setup is done the account's email
+gets a notice from the support mailbox. Anyone who reads the one-time password first can set up the account,
+so mail it only to the person's own University mailbox.
+
+Forgot the password or lost the phone: `node scripts/admin-users.js reset <username> --send`. The old password
+and authenticator stop working at once, all sessions end, and the person goes through the first sign-in again.
 
 | Role | Can |
 |---|---|
 | `admin` | Everything: maintenance on/off, schedule and cancel maintenance, contacts, test mail, re-check a payment with SBI, CSV export, audit log, full email/mobile on a payment's page |
 | `viewer` | Look only: overview, payments (masked email/mobile), reports, API traffic, partners, maintenance status |
 
-Other commands: `reset-password`, `reset-2fa` (lost phone), `disable`, `enable`, `unlock`, `sign-out`
+Other commands: `reset` (also `reset-password`, `reset-2fa`), `disable`, `enable`, `unlock`, `sign-out`
 (ends all of a user's sessions). Disable accounts of staff who leave on the day they leave.
 
 Security:
@@ -78,16 +97,21 @@ notice once; every mail is in the mail log.
 
 ## 4. Email setup (Google Workspace)
 
-1. Create a sender account, e.g. `noreply@jntugv.edu.in`, and turn on 2-step verification for it.
+All portal mail (admin sign-in codes and notices, maintenance notices, test mails) is sent **from the support
+mailbox `support.epay@jntugv.edu.in`** with the sender name JntugvEpay, and replies go back to it. Every mail
+ends with "Support: support.epay@jntugv.edu.in". `epay@jntugv.edu.in` is the portal's own account and is not
+used for sending.
+
+1. Sign in to `support.epay@jntugv.edu.in` and turn on 2-step verification.
 2. Create an **app password** for it (Google Account > Security > App passwords).
 3. Add to `backend/.env` and restart the backend (`pm2 restart jntugv-epay-backend`):
 
 ```
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=465
-SMTP_USER=noreply@jntugv.edu.in
+SMTP_USER=support.epay@jntugv.edu.in
 SMTP_PASS=<16-character app password>
-MAIL_FROM="JNTU-GV ePay <noreply@jntugv.edu.in>"
+MAIL_FROM="JntugvEpay <support.epay@jntugv.edu.in>"
 ```
 
 4. Contacts & mail > "Send a test mail".

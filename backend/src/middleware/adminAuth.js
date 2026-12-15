@@ -1,5 +1,7 @@
 // Admin panel sessions: password + authenticator code, then an httpOnly, SameSite=Strict cookie
 // limited to /api/admin. Sessions end after 30 minutes idle or 8 hours, and on sign-out.
+// First sign-in (or after a reset): the one-time password alone opens a 15-minute "setup" session that can
+// only show the authenticator QR code and set a new password; finishing setup opens a full session.
 // State-changing requests must also carry X-Admin-Request: 1 (a header other sites cannot send).
 const { Op } = require("sequelize");
 const db = require("../models");
@@ -12,6 +14,7 @@ const IDLE_MS = 30 * 60 * 1000;
 const MAX_MS = 8 * 60 * 60 * 1000;
 const MAX_FAILS = 5;
 const LOCK_MS = 15 * 60 * 1000;
+const SETUP_MS = 15 * 60 * 1000;
 // Spent on an unknown username too, so timing does not reveal which usernames exist.
 const DUMMY_HASH = "scrypt$32768$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
@@ -30,7 +33,7 @@ async function audit(req, username, action, detail = null) {
   }
 }
 
-/** Returns { user } on success or { error } (one message for every failure). */
+/** Returns { user } on success, { user, setup: true } for a first sign-in, or { error } (one message for every failure). */
 async function signIn(req, { username, password, code }) {
   const fail = { error: "Invalid username, password or authenticator code." };
   const name = String(username || "").trim().toLowerCase();
@@ -45,7 +48,20 @@ async function signIn(req, { username, password, code }) {
     await audit(req, name, "login.locked");
     return { error: "Too many failed attempts. Try again in 15 minutes." };
   }
-  const passwordOk = verifyPassword(password, user.password_hash);
+  // One-time passwords are capitals and digits without spaces: spaces copied from the terminal or a mail are
+  // ignored and lower-case letters are accepted. Personal passwords are checked exactly as typed.
+  const oneTime = user.setup_required ? password.trim() : null;
+  const passwordOk = oneTime === null ? verifyPassword(password, user.password_hash)
+    : verifyPassword(oneTime, user.password_hash) || (oneTime !== oneTime.toUpperCase() && verifyPassword(oneTime.toUpperCase(), user.password_hash));
+  if (passwordOk && user.setup_required) {
+    if (user.password_expires_at && new Date(user.password_expires_at) < new Date()) {
+      await audit(req, name, "login.failed", "one-time password expired");
+      return { error: "This one-time password has expired. Ask the Software Development Cell for a new one." };
+    }
+    await user.update({ failed_attempts: 0, locked_until: null });
+    await audit(req, name, "login.setup");
+    return { user, setup: true };
+  }
   let step = null;
   if (passwordOk) {
     try { step = verifyTotp(openSecret(user.totp_secret), code, { lastStep: Number(user.totp_last_step) }); } catch { step = null; }
@@ -64,14 +80,15 @@ async function signIn(req, { username, password, code }) {
   return { user };
 }
 
-async function startSession(req, res, user) {
+async function startSession(req, res, user, scope = "full") {
   const token = newSessionToken();
   const now = new Date();
+  const lifetime = scope === "setup" ? SETUP_MS : MAX_MS;
   await db.AdminSession.create({
-    token_hash: tokenHash(token), user_id: user.id, expires_at: new Date(now.getTime() + MAX_MS), last_seen_at: now,
+    token_hash: tokenHash(token), user_id: user.id, scope, expires_at: new Date(now.getTime() + lifetime), last_seen_at: now,
     ip: clientIp(req), user_agent: String(req.get("User-Agent") || "").slice(0, 255),
   });
-  res.cookie(COOKIE, token, { ...cookieOptions, maxAge: MAX_MS });
+  res.cookie(COOKIE, token, { ...cookieOptions, maxAge: lifetime });
   await db.AdminSession.destroy({ where: { expires_at: { [Op.lt]: now } } });
 }
 
@@ -81,8 +98,11 @@ async function endSession(req, res) {
   res.clearCookie(COOKIE, cookieOptions);
 }
 
-/** Requires a valid session; sets req.admin = { id, username, role, display_name }. */
-async function requireAdmin(req, res, next) {
+/** Requires a valid session of `scope`; sets req.admin = { id, username, role, display_name }. */
+const requireAdmin = (req, res, next) => requireSession("full", req, res, next);
+const requireSetup = (req, res, next) => requireSession("setup", req, res, next);
+
+async function requireSession(scope, req, res, next) {
   try {
     if (req.method !== "GET" && req.get("X-Admin-Request") !== "1") {
       return res.status(403).json({ error: "Request refused.", code: "ADMIN_CSRF" });
@@ -90,18 +110,23 @@ async function requireAdmin(req, res, next) {
     const token = readCookie(req);
     const session = token && await db.AdminSession.findOne({ where: { token_hash: tokenHash(token) } });
     const now = Date.now();
-    if (!session || new Date(session.expires_at) <= now || now - new Date(session.last_seen_at) > IDLE_MS) {
+    if (!session || (session.scope || "full") !== scope || new Date(session.expires_at) <= now || now - new Date(session.last_seen_at) > IDLE_MS) {
+      if (session && (session.scope || "full") !== scope) {
+        return res.status(401).json({ error: scope === "setup" ? "Setup is already complete. Please sign in." : "Finish setting up your account first.", code: scope === "setup" ? "ADMIN_SIGNIN" : "ADMIN_SETUP" });
+      }
       if (session) await session.destroy();
       res.clearCookie(COOKIE, cookieOptions);
       return res.status(401).json({ error: "Please sign in.", code: "ADMIN_SIGNIN" });
     }
-    const user = await db.AdminUser.findByPk(session.user_id, { attributes: ["id", "username", "role", "display_name", "active"], raw: true });
-    if (!user || !user.active) {
+    const user = await db.AdminUser.findByPk(session.user_id, { attributes: ["id", "username", "role", "display_name", "active", "setup_required"], raw: true });
+    if (!user || !user.active || (scope === "full" && user.setup_required)) {
       await session.destroy();
       return res.status(401).json({ error: "Please sign in.", code: "ADMIN_SIGNIN" });
     }
     if (now - new Date(session.last_seen_at) > 60000) await session.update({ last_seen_at: new Date(now) });
-    req.admin = user;
+    const { setup_required, active, ...admin } = user;
+    req.admin = admin;
+    req.adminSession = session;
     return next();
   } catch (err) {
     logger.error("admin.session_failed", { errorName: err.name });
@@ -114,4 +139,4 @@ function requireRole(role) {
   return (req, res, next) => (req.admin?.role === role ? next() : res.status(403).json({ error: "Your account can only view.", code: "ADMIN_READ_ONLY" }));
 }
 
-module.exports = { signIn, startSession, endSession, requireAdmin, requireRole, audit, COOKIE, IDLE_MS, MAX_MS };
+module.exports = { signIn, startSession, endSession, requireAdmin, requireSetup, requireRole, audit, COOKIE, IDLE_MS, MAX_MS, SETUP_MS };

@@ -4,10 +4,13 @@ const { Op, QueryTypes } = require("sequelize");
 const { z } = require("zod");
 const db = require("../models");
 const logger = require("../utils/logger");
+const QRCode = require("qrcode");
 const { signIn, startSession, endSession, audit } = require("../middleware/adminAuth");
+const { verifyPassword, hashPassword, passwordProblem, newTotpSecret, sealSecret, openSecret, verifyTotp, otpauthUrl } = require("../utils/adminCrypto");
 const paymentService = require("../services/paymentService");
 const maintenance = require("../services/maintenance");
 const mailer = require("../services/mailer");
+const adminMail = require("../services/adminMail");
 const apiMetrics = require("../services/apiMetrics");
 const { PARTNERS, partnerConfig, payKeys } = require("../utils/partnerAuth");
 const { livePaymentsEnabled } = require("../config/production");
@@ -43,6 +46,11 @@ function range(query) {
 exports.login = wrap(async (req, res) => {
   const result = await signIn(req, req.body || {});
   if (result.error) return res.status(401).json({ error: result.error, code: "ADMIN_SIGNIN_FAILED" });
+  if (result.setup) {
+    // One-time password accepted: only the setup screen (QR code + new password) is open, for 15 minutes.
+    await startSession(req, res, result.user, "setup");
+    return res.json({ setup: true, user: { username: result.user.username, display_name: result.user.display_name } });
+  }
   await startSession(req, res, result.user);
   await audit(req, result.user.username, "login");
   const { id, username, role, display_name } = result.user;
@@ -56,6 +64,55 @@ exports.logout = wrap(async (req, res) => {
 });
 
 exports.me = (req, res) => res.json({ user: req.admin });
+
+/* ---------------------------- first sign-in setup ---------------------------- */
+
+const ISSUER = "JntugvEpay Admin";
+
+// The authenticator key to scan. The same key is shown until setup is finished (refreshing keeps it).
+exports.setupStart = wrap(async (req, res) => {
+  const user = await db.AdminUser.findByPk(req.admin.id);
+  let secret;
+  try { secret = user.totp_pending ? openSecret(user.totp_pending) : null; } catch { secret = null; }
+  if (!secret) {
+    secret = newTotpSecret();
+    await user.update({ totp_pending: sealSecret(secret) });
+  }
+  const url = otpauthUrl(secret, user.username, ISSUER);
+  const svg = await QRCode.toString(url, { type: "svg", margin: 2, errorCorrectionLevel: "M" });
+  res.json({ username: user.username, issuer: ISSUER, key: secret.match(/.{1,4}/g).join(" "), qr: svg, otpauth: url,
+    expiresAt: req.adminSession.expires_at });
+});
+
+const setupSchema = z.object({ password: z.string().max(200), code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code from the app.") });
+
+exports.setupFinish = wrap(async (req, res) => {
+  const parsed = setupSchema.safeParse(req.body);
+  if (!parsed.success) return bad(res, parsed.error.issues[0]?.message || "Invalid request.");
+  const { password, code } = parsed.data;
+  const problem = passwordProblem(password);
+  if (problem) return bad(res, problem);
+  const user = await db.AdminUser.findByPk(req.admin.id);
+  if (verifyPassword(password, user.password_hash)) return bad(res, "Choose a new password, not the one-time password.");
+  let secret;
+  try { secret = openSecret(user.totp_pending); } catch { secret = null; }
+  if (!secret) return bad(res, "Reload the page to show the QR code again.");
+  const step = verifyTotp(secret, code);
+  if (step === null) {
+    await audit(req, user.username, "setup.failed", "wrong authenticator code");
+    return bad(res, "That code does not match. Check the phone's time is automatic and try the newest code.");
+  }
+  const [done] = await db.AdminUser.update({
+    password_hash: hashPassword(password), totp_secret: user.totp_pending, totp_pending: null, totp_last_step: step,
+    setup_required: false, password_expires_at: null, failed_attempts: 0, locked_until: null, last_login_at: new Date(),
+  }, { where: { id: user.id, setup_required: true } });
+  if (!done) return res.status(409).json({ error: "Setup is already complete. Please sign in.", code: "ADMIN_SIGNIN" });
+  await db.AdminSession.destroy({ where: { user_id: user.id } }); // the setup session (and any other) ends
+  await startSession(req, res, user);                              // replaces the cookie with a full session
+  await audit(req, user.username, "setup.completed");
+  adminMail.setupCompleted(user, req.ip).catch(() => {}); // security notice; never blocks the sign-in
+  res.json({ user: { id: user.id, username: user.username, role: user.role, display_name: user.display_name } });
+});
 
 /* ---------------------------- overview ---------------------------- */
 
@@ -367,8 +424,8 @@ exports.testMail = wrap(async (req, res) => {
   if (!mailer.enabled()) return res.status(409).json({ error: "Mail is not set up yet (SMTP settings in backend/.env).", code: "MAIL_DISABLED" });
   let status = "SENT", error = null;
   try {
-    await mailer.send({ to: to.data, subject: "[JNTU-GV ePay] Test message",
-      text: `This is a test message from the JNTU-GV e-Payment Portal admin panel, sent by ${req.admin.username}. Mail is working.` });
+    await mailer.send({ to: to.data, subject: `[${mailer.BRAND}] Test message`,
+      text: `This is a test message from the JNTU-GV e-Payment Portal admin panel, sent by ${req.admin.username}. Mail is working.\n\n${mailer.footer().text}` });
   } catch (err) { status = "FAILED"; error = String(err.code || err.name).slice(0, 255); }
   await db.MailLog.create({ notice: "test", audience: "TEST", recipient: to.data, status, error });
   await audit(req, req.admin.username, "mail.test", `${to.data} ${status}`);

@@ -185,12 +185,12 @@ function MailSetup({ mail, canChange }) {
       {!smtp ? <Loading state={mail} /> : !smtp.enabled ? (
         <div className="adm-note">
           <p><span className="adm-pill warn">Not set up</span> Mails are recorded as skipped until the server has SMTP settings.</p>
-          <p className="adm-small">Software Development Cell: create a sender account (e.g. noreply@jntugv.edu.in) in Google Workspace, turn on 2-step verification, create an app password, then add to backend/.env and restart the backend:</p>
+          <p className="adm-small">Software Development Cell: portal mail goes out from the support mailbox support.epay@jntugv.edu.in. Turn on 2-step verification for it in Google Workspace, create an app password, then add to backend/.env and restart the backend:</p>
           <pre className="adm-pre">{`SMTP_HOST=smtp.gmail.com
 SMTP_PORT=465
-SMTP_USER=noreply@jntugv.edu.in
+SMTP_USER=support.epay@jntugv.edu.in
 SMTP_PASS=<16-character app password>
-MAIL_FROM="JNTU-GV ePay <noreply@jntugv.edu.in>"`}</pre>
+MAIL_FROM="JntugvEpay <support.epay@jntugv.edu.in>"`}</pre>
         </div>
       ) : (
         <p>{smtp.ok ? <span className="adm-pill good">Connected</span> : <span className="adm-pill bad">Cannot connect</span>} {smtp.host}{smtp.error ? ` (${smtp.error})` : ""}</p>

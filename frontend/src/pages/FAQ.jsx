@@ -33,7 +33,7 @@ export function FAQ() {
     },
     {
       q: "Whom should I contact for technical issues?",
-      a: "Email paymentsupport@jntugv.edu.in or use the Contact Us page with your query."
+      a: "Email support.epay@jntugv.edu.in or use the Contact Us page with your query."
     },
     {
       q: "Is student data stored on the portal?",

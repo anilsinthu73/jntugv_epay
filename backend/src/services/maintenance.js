@@ -91,9 +91,11 @@ const fmt = d => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata",
 
 function compose(win, notice) {
   const when = `${fmt(win.starts_at)} to ${fmt(win.ends_at)}`;
+  const foot = mailer.footer();
   if (notice === "cancel") {
-    const text = `The maintenance planned for ${when} (${win.title}) has been cancelled. Online payments on pay.jntugv.edu.in continue as usual.\n\nJNTU-GV e-Payment Portal\nhttps://pay.jntugv.edu.in\n\nThis is an automated message; please do not reply.`;
-    return { subject: `[JNTU-GV ePay] Maintenance cancelled: ${win.title}`, text, html: `<div style="font-family:Arial,sans-serif;color:#14263a"><p>${text.split("\n\n")[0].replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))}</p><p style="color:#55687a;font-size:12px">JNTU-GV e-Payment Portal · pay.jntugv.edu.in<br>This is an automated message; please do not reply.</p></div>` };
+    const lead = `The maintenance planned for ${when} (${win.title}) has been cancelled. Online payments on pay.jntugv.edu.in continue as usual.`;
+    return { subject: `[${mailer.BRAND}] Maintenance cancelled: ${win.title}`, text: `${lead}\n\n${foot.text}`,
+      html: `<div style="font-family:Arial,sans-serif;color:#14263a"><p>${mailer.escapeHtml(lead)}</p>${foot.html}</div>` };
   }
   const head = {
     announce: `Scheduled maintenance: ${win.title}`,
@@ -106,13 +108,13 @@ function compose(win, notice) {
       ? `Online payments on pay.jntugv.edu.in are paused until ${fmt(win.ends_at)}.`
       : `Online payments on pay.jntugv.edu.in will be paused from ${when}.`;
   const body = notice === "end" ? "" : `\n\n${win.message}\n\nPayments already made are safe: payments in progress at SBI are completed and recorded. Please do not pay twice.`;
-  const text = `${lead}${body}\n\nJNTU-GV e-Payment Portal\nhttps://pay.jntugv.edu.in\n\nThis is an automated message; please do not reply.`;
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const text = `${lead}${body}\n\n${foot.text}`;
+  const esc = mailer.escapeHtml;
   const html = `<div style="font-family:Arial,sans-serif;max-width:560px;color:#14263a">
 <h2 style="color:#0b2239;font-size:18px">${esc(head)}</h2><p>${esc(lead)}</p>
 ${notice === "end" ? "" : `<p style="white-space:pre-line">${esc(win.message)}</p><p>Payments already made are safe: payments in progress at SBI are completed and recorded. Please do not pay twice.</p>`}
-<p style="color:#55687a;font-size:12px">JNTU-GV e-Payment Portal · <a href="https://pay.jntugv.edu.in">pay.jntugv.edu.in</a><br>This is an automated message; please do not reply.</p></div>`;
-  return { subject: `[JNTU-GV ePay] ${head}`, text, html };
+${foot.html}</div>`;
+  return { subject: `[${mailer.BRAND}] ${head}`, text, html };
 }
 
 async function recipients(audiences, now = new Date()) {

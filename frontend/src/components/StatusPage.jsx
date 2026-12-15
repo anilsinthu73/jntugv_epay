@@ -37,4 +37,4 @@ export function Action({ label, to, href, onClick, primary, icon }) {
   return <button type="button" className={className} onClick={onClick}>{content}</button>;
 }
 
-export const SUPPORT_EMAIL = "support@jntugv.edu.in";
+export const SUPPORT_EMAIL = "support.epay@jntugv.edu.in";

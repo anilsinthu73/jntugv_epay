@@ -109,6 +109,7 @@ const PORT = process.env.PORT || 4000;
     for (const name of ["AdminUser", "AdminSession", "AdminAudit", "PortalSetting", "MaintenanceWindow", "NotificationContact", "MailLog", "ApiMetric"]) {
       await db[name].sync();
     }
+    await require("./src/services/adminSchema").ensureAdminSchema();
 
 
     const sslOptions = await getSslCredentials();

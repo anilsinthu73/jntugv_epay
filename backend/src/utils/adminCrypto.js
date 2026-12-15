@@ -80,7 +80,7 @@ function verifyTotp(secret, code, { now = Date.now(), lastStep = 0 } = {}) {
   return null;
 }
 
-const otpauthUrl = (secret, username, issuer = "JNTUGV ePay Admin") =>
+const otpauthUrl = (secret, username, issuer = "JntugvEpay Admin") =>
   `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(username)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 
 // ---------- Secret storage ----------

@@ -36,13 +36,14 @@ beforeEach(() => {
   jest.clearAllMocks();
   maintenance._setState({ manual: false, window: null, upcoming: [] });
   user = { id: 1, username: "registrar", role: "admin", display_name: "R", active: true, failed_attempts: 0, locked_until: null,
-    password_hash: crypto.hashPassword(PASSWORD), totp_secret: crypto.sealSecret(SECRET), totp_last_step: 0 };
+    password_hash: crypto.hashPassword(PASSWORD), totp_secret: crypto.sealSecret(SECRET), totp_last_step: 0, setup_required: false };
   user.update = jest.fn(async v => Object.assign(user, v));
   sessions = new Map();
   db.AdminUser.findOne.mockImplementation(async ({ where }) => (where.username === user.username ? user : null));
-  db.AdminUser.findByPk.mockImplementation(async () => ({ ...user }));
+  db.AdminUser.findByPk.mockImplementation(async () => user);
   db.AdminUser.update.mockImplementation(async (v, { where }) => {
-    const ok = where.totp_last_step ? Object.getOwnPropertySymbols(where.totp_last_step).every(s => user.totp_last_step < where.totp_last_step[s]) : true;
+    const ok = (where.totp_last_step ? Object.getOwnPropertySymbols(where.totp_last_step).every(s => user.totp_last_step < where.totp_last_step[s]) : true)
+      && (where.setup_required === undefined || user.setup_required === where.setup_required);
     if (ok) Object.assign(user, v);
     return [ok ? 1 : 0];
   });
@@ -160,6 +161,84 @@ describe("sign-in", () => {
   });
 });
 
+describe("first sign-in: one-time password, QR code, own password", () => {
+  const ONE_TIME = "Abcd-Efgh-Jkmn-Pqrs-7";
+  beforeEach(() => {
+    Object.assign(user, { setup_required: true, password_hash: crypto.hashPassword(ONE_TIME), totp_secret: null, totp_pending: null,
+      password_expires_at: new Date(Date.now() + 3600000) });
+  });
+  const firstLogin = () => request(app).post("/api/admin/login").set("X-Real-IP", `10.1.0.${ip}`).send({ username: "registrar", password: ONE_TIME });
+
+  test("one-time passwords are accepted in lower case; personal passwords are exact", async () => {
+    Object.assign(user, { password_hash: crypto.hashPassword("ACDE-FGHJ-KMNP-QRTU") });
+    const res = await request(app).post("/api/admin/login").set("X-Real-IP", `10.1.0.${ip}`).send({ username: "registrar", password: "acde-fghj-kmnp-qrtu" });
+    expect(res.status).toBe(200);
+    expect(res.body.setup).toBe(true);
+    Object.assign(user, { setup_required: false, totp_secret: crypto.sealSecret(crypto.newTotpSecret()) });
+    const own = await request(app).post("/api/admin/login").set("X-Real-IP", `10.1.1.${ip}`).send({ username: "registrar", password: "acde-fghj-kmnp-qrtu", code: "123456" });
+    expect(own.status).toBe(401);
+  });
+
+  test("spaces copied around the one-time password are ignored", async () => {
+    const res = await request(app).post("/api/admin/login").set("X-Real-IP", `10.1.0.${ip}`).send({ username: " Registrar ", password: ` ${ONE_TIME}\n` });
+    expect(res.status).toBe(200);
+    expect(res.body.setup).toBe(true);
+  });
+
+  test("the one-time password opens only a short setup session with the QR code", async () => {
+    const res = await firstLogin();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ setup: true, user: { username: "registrar", display_name: "R" } });
+    expect(res.headers["set-cookie"][0]).toMatch(/Max-Age=900/);
+    const cookie = cookieOf(res);
+    const panel = await request(app).get("/api/admin/overview").set("Cookie", cookie);
+    expect(panel.status).toBe(401);
+    expect(panel.body.code).toBe("ADMIN_SETUP");
+    const qr = await request(app).get("/api/admin/setup").set("Cookie", cookie);
+    expect(qr.status).toBe(200);
+    expect(qr.body.qr).toMatch(/^<svg/);
+    expect(qr.body.otpauth).toMatch(/^otpauth:\/\/totp\/JntugvEpay%20Admin:registrar\?secret=[A-Z2-7]+/);
+    const again = await request(app).get("/api/admin/setup").set("Cookie", cookie);
+    expect(again.body.key).toBe(qr.body.key); // same key until setup is finished
+    expect(user.totp_pending).not.toContain(qr.body.key.replace(/ /g, "")); // stored encrypted
+  });
+
+  test("finishing setup needs a new strong password and a code from the scanned key; then normal sign-in", async () => {
+    const cookie = cookieOf(await firstLogin());
+    const { body } = await request(app).get("/api/admin/setup").set("Cookie", cookie);
+    const secret = body.key.replace(/ /g, "");
+    const finish = data => request(app).post("/api/admin/setup").set("Cookie", cookie).set("X-Admin-Request", "1").send(data);
+    expect((await finish({ password: "short1", code: crypto.totpAt(secret, Math.floor(Date.now() / 30000)) })).status).toBe(400);
+    expect((await finish({ password: ONE_TIME, code: crypto.totpAt(secret, Math.floor(Date.now() / 30000)) })).body.error).toMatch(/new password/);
+    expect((await finish({ password: "My-own-password-2026", code: "123456" === crypto.totpAt(secret, Math.floor(Date.now() / 30000)) ? "654321" : "123456" })).body.error).toMatch(/does not match/);
+    const done = await finish({ password: "My-own-password-2026", code: crypto.totpAt(secret, Math.floor(Date.now() / 30000)) });
+    expect(done.status).toBe(200);
+    expect(done.body.user).toMatchObject({ username: "registrar", role: "admin" });
+    expect(user).toMatchObject({ setup_required: false, totp_pending: null, password_expires_at: null });
+    expect(crypto.openSecret(user.totp_secret)).toBe(secret);
+    const me = await request(app).get("/api/admin/me").set("Cookie", cookieOf(done));
+    expect(me.status).toBe(200);
+    // The one-time password no longer works; the new password + next code does.
+    expect((await firstLogin()).status).toBe(401);
+    const next = await request(app).post("/api/admin/login").set("X-Real-IP", `10.2.0.${ip}`)
+      .send({ username: "registrar", password: "My-own-password-2026", code: crypto.totpAt(secret, Math.floor(Date.now() / 30000) + 1) });
+    expect(next.status).toBe(200);
+    expect(next.body.setup).toBeUndefined();
+  });
+
+  test("an expired one-time password is refused; setup pages need a setup session", async () => {
+    user.password_expires_at = new Date(Date.now() - 1000);
+    const res = await firstLogin();
+    expect(res.status).toBe(401);
+    expect(res.body.error).toMatch(/expired/);
+    expect((await request(app).get("/api/admin/setup")).status).toBe(401);
+    user.password_expires_at = new Date(Date.now() + 3600000);
+    user.setup_required = false; user.password_hash = crypto.hashPassword(PASSWORD); user.totp_secret = crypto.sealSecret(SECRET);
+    const full = await login();
+    expect((await request(app).get("/api/admin/setup").set("Cookie", cookieOf(full))).body.code).toBe("ADMIN_SIGNIN");
+  });
+});
+
 describe("maintenance mode", () => {
   test("new payments and the payment page are closed; status and returns stay open", async () => {
     maintenance._setState({ manual: true, manualMessage: "Server upgrade until 6 pm." });
@@ -216,7 +295,18 @@ describe("maintenance notices", () => {
     const m = maintenance.compose({ title: "Upgrade", message: "<b>x</b>", starts_at: new Date("2026-12-20T12:30:00Z"), ends_at: new Date("2026-12-20T13:30:00Z") }, "announce");
     expect(m.text).toMatch(/20 Dec 2026, 6:00 pm IST/i);
     expect(m.html).toContain("&lt;b&gt;x&lt;/b&gt;");
-    expect(m.subject).toBe("[JNTU-GV ePay] Scheduled maintenance: Upgrade");
+    expect(m.subject).toBe("[JntugvEpay] Scheduled maintenance: Upgrade");
+    expect(m.text).toContain("Support: support.epay@jntugv.edu.in");
+    expect(m.html).toContain('href="mailto:support.epay@jntugv.edu.in"');
+    expect(m.text).not.toMatch(/do not reply/i);
+  });
+
+  test("portal mail is sent as JntugvEpay and replies go to the support mailbox", () => {
+    const mailer = require("../src/services/mailer");
+    const cfg = mailer.config({ SMTP_HOST: "smtp.gmail.com", SMTP_USER: "support.epay@jntugv.edu.in", SMTP_PASS: "x" });
+    expect(cfg.from).toBe("JntugvEpay <support.epay@jntugv.edu.in>");
+    expect(cfg.replyTo).toBe("support.epay@jntugv.edu.in");
+    expect(mailer.config({})).toBeNull();
   });
 });
 

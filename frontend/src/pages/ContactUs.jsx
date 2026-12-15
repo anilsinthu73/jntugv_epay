@@ -11,7 +11,7 @@ export function ContactUs() {
   function submit(e) {
     e.preventDefault();
     const body = encodeURIComponent(`${msg}\n\n${name}\nReply email: ${mail}`);
-    window.location.href = `mailto:support@jntugv.edu.in?subject=Payment%20enquiry&body=${body}`;
+    window.location.href = `mailto:support.epay@jntugv.edu.in?subject=Payment%20enquiry&body=${body}`;
   }
 
   return (
@@ -75,7 +75,7 @@ export function ContactUs() {
 
             <p>
               📞 <strong>Phone:</strong> +91-08922-24316<br />
-              ✉️ <strong>Email: support@jntugv.edu.in</strong>
+              ✉️ <strong>Email: support.epay@jntugv.edu.in</strong>
             </p>
 
             <p>
