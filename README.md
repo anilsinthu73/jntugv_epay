@@ -101,6 +101,9 @@ encrypted request (public-key JOSE, no shared secrets) to `/api/payment/initiate
 Cancelled and abandoned payments (`CANCELLED`, `EXPIRED`), the background sweep that closes them and how long records
 are kept: [docs/payment-lifecycle-policy.md](docs/payment-lifecycle-policy.md).
 
+Admin panel at `/admin` (payments, reports, API traffic, partners, maintenance mode and scheduled maintenance
+mails): [docs/admin-panel.md](docs/admin-panel.md). Accounts: `node backend/scripts/admin-users.js`.
+
 ## Debugging
 - Logs: `pm2 logs jntugv-epay-backend` (JSON lines). Key events: `payment.gateway_redirect.prepared`, `payment.initiation.failed`, `payment.hosted_form.failed`, `payment.return.decrypt.failed`, `payment.return.verified`, `payment.callback.verified`.
 - `payment.initiation.failed` without an `errorCode` usually means the request body was stripped or an unknown `payment_category` reached `src/utils/feeSettlement.js`.

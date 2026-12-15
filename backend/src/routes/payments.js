@@ -4,6 +4,8 @@ const router = express.Router();
 const paymentController = require("../controllers/paymentController");
 const { livePaymentsEnabled } = require("../config/production");
 const { rateLimit } = require("../middleware/rateLimit");
+// Admin maintenance mode: closes new payments and the payment page; returns, callbacks and status stay open.
+const { guard: maintenanceGuard } = require("../services/maintenance");
 
 // Generous per-IP limits: students in a college lab or exam centre often share one public IP.
 const initiateLimit = rateLimit({ name: "initiate", windowMs: 10 * 60 * 1000, max: 60 });
@@ -24,8 +26,8 @@ function requireLivePayments(req, res, next) {
 
 // Partner portals send an encrypted JOSE body (Content-Type: application/jose); see utils/partnerAuth.js.
 const joseBody = bodyParser.text({ type: "application/jose", limit: "32kb" });
-router.post("/initiate", initiateLimits, requireLivePayments, joseBody, paymentController.initiatePayment);
-router.get("/checkout/:token", readLimit, requireLivePayments, paymentController.checkout);
+router.post("/initiate", initiateLimits, requireLivePayments, maintenanceGuard, joseBody, paymentController.initiatePayment);
+router.get("/checkout/:token", readLimit, requireLivePayments, maintenanceGuard, paymentController.checkout);
 router.post("/checkout/:token/cancel", readLimit, paymentController.cancelCheckout);
 router.get("/partner/status/:merchantTxnId", partnerLimit, paymentController.partnerStatus);
 router.get("/partner/jwks.json", readLimit, paymentController.partnerJwks);

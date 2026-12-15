@@ -1,8 +1,11 @@
 const { livePaymentsEnabled } = require("../config/production");
 const services = require("../config/services");
 const logger = require("../utils/logger");
+const maintenance = require("../services/maintenance");
 
 exports.getAnnouncement = (req, res) => {
+  const m = maintenance.current();
+  if (m.active) return res.json({ title: m.title || "Maintenance", message: m.message });
   res.json({ title: "University fee payments", message: livePaymentsEnabled()
     ? "Select the service listed on your University fee notice. Keep your payment reference for future enquiries."
     : "Payments are temporarily unavailable. Please try again later." });
@@ -13,21 +16,21 @@ exports.healthCheck = (req, res) => {
 };
 
 exports.getConfig = (req, res) => {
-  const enabled = livePaymentsEnabled();
+  const enabled = livePaymentsEnabled() && !maintenance.current().active;
   res.json({ maintenanceMode: !enabled, paymentsEnabled: enabled });
 };
 
+// Live notice for the public site: maintenance now, or scheduled in the next 7 days (banner).
 exports.getMaintenanceStatus = (req, res) => {
-  const enabled = livePaymentsEnabled();
-  res.json({
-    active: !enabled,
-    message: enabled ? "No scheduled maintenance" : "Payments are temporarily unavailable"
-  });
+  res.set("Cache-Control", "no-store");
+  const notice = maintenance.publicNotice();
+  if (!livePaymentsEnabled() && !notice.active) {
+    return res.json({ ...notice, active: true, title: "Payments unavailable", message: "Payments are temporarily unavailable. Please try again later." });
+  }
+  res.json(notice);
 };
 
-exports.getLiveNotification = (req, res) => {
-  res.json({ message: null });
-};
+exports.getLiveNotification = exports.getMaintenanceStatus;
 
 exports.fullHealthStatus = async (req, res) => {
   try {

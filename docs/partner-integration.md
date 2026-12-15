@@ -225,6 +225,26 @@ subject (or per project).
 Payments settle to the Examination account. Each partner may start only its own fee category (403
 `PARTNER_CATEGORY` otherwise).
 
+## Test payments (Rs.1 to Rs.10)
+
+While a partner's test period is switched on (ask the Software Development Cell; it has an end date), a request
+may pay a small real amount instead of the fee, to test the whole flow end to end with SBI:
+
+```json
+{ "...": "all the usual fields, valid as in production",
+  "test_payment": true,
+  "amount": 1 }
+```
+
+- `amount` must be 1 to 10 INR (a number, at most 2 decimals). Every other field is checked exactly as in
+  production, including `subject_count`, `regulation` and `course`; the real fee is worked out and recorded.
+- The reply carries `"test": true`, `"fee"` (the real fee) and `"test_until"`. The signed result and status
+  checks carry `"test": true`.
+- **Never mark a real application paid from a result with `"test": true`.** A successful test payment does not
+  count as paying the application: the real payment for the same application number is still accepted.
+- Without `test_payment`, the production rule applies unchanged (Special Supplementary: exactly 7500 x
+  `subject_count`). Outside the test period, `test_payment: true` is refused with `403 PARTNER_TEST_DISABLED`.
+
 ## 5. Result on your return URL
 
 After SBI's response has been verified with SBI, the student's browser is redirected (HTTP 303 GET) to your

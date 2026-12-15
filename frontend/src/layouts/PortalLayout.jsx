@@ -1,4 +1,5 @@
 import { PreviewBanner } from "../components/ServiceGate";
+import { MaintenanceBanner } from "../components/MaintenanceBanner";
 import React, { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { Header } from "../components/Header";
@@ -27,6 +28,7 @@ export function PortalLayout({ children, variant = "page" }) {
       <main id="portal-content" tabIndex={-1} className={`main portal-content${variant === "full" ? " full" : ""}`}>
         {variant === "full" ? children : (
           <div className="container">
+            <MaintenanceBanner />
             <PreviewBanner />
             {variant === "document" ? <div className="sheet prose">{children}</div> : children}
           </div>

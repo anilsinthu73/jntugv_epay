@@ -26,6 +26,14 @@ categories are refused from the public form (`403 PARTNER_ONLY`). Keys: [docs/pa
 Statuses: `INITIATED`, `PENDING`, `SUCCESS`, `FAILED`, `CANCELLED`, `EXPIRED`, `REFUNDED`. Abandoned orders are closed by a
 background sweep: [docs/payment-lifecycle-policy.md](docs/payment-lifecycle-policy.md).
 
+Maintenance mode (admin panel) answers `POST /initiate` and `GET /checkout/:token` with `503 {"code": "MAINTENANCE", "until"}`;
+returns, callbacks, status, cancel and JWKS stay open. `GET /api/system/maintenance` → `{ active, title, message, until, upcoming[] }`.
+
+## `/api/admin`
+
+Session API for the admin panel (password + authenticator sign-in, cookie limited to `/api/admin`,
+`X-Admin-Request: 1` on changes). See [docs/admin-panel.md](docs/admin-panel.md).
+
 ## `/api/system`
 
 | Route | Purpose |

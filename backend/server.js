@@ -11,6 +11,8 @@ const logger = require("./src/utils/logger");
 
 const paymentRoutes = require("./src/routes/payments");
 const systemRoutes = require("./src/routes/system");
+const adminRoutes = require("./src/routes/admin");
+const apiMetrics = require("./src/services/apiMetrics");
 
 const app = express();
 
@@ -50,9 +52,11 @@ app.use(bodyParser.json({ limit: "32kb" }));
 app.use(bodyParser.urlencoded({ extended: true, limit: "32kb" }));
 if (process.env.NODE_ENV !== "production") app.use(require("morgan")(":method :status :response-time ms"));
 
-// API Routes
+// API Routes (every /api request is counted for the admin panel's traffic view)
+app.use(apiMetrics.middleware);
 app.use("/api/payment", paymentRoutes);
 app.use("/api/system", systemRoutes);
+app.use("/api/admin", adminRoutes);
 
 // Root
 app.get("/", (req, res) => {
@@ -100,6 +104,11 @@ const PORT = process.env.PORT || 4000;
   try {
     await sequelize.authenticate();
     logger.info("database.connected");
+    // Admin panel tables: created if missing (never altered or dropped here).
+    const db = require("./src/models");
+    for (const name of ["AdminUser", "AdminSession", "AdminAudit", "PortalSetting", "MaintenanceWindow", "NotificationContact", "MailLog", "ApiMetric"]) {
+      await db[name].sync();
+    }
 
 
     const sslOptions = await getSslCredentials();
@@ -109,7 +118,13 @@ const PORT = process.env.PORT || 4000;
     https.createServer(sslOptions, app).listen(PORT, HOST, () => {
       logger.info("server.started", { port: PORT, host: HOST });
       // Closes abandoned payments and re-checks pending ones with SBI (docs/payment-lifecycle-policy.md).
-      if (process.env.NODE_ENV !== "test") require("./src/services/paymentSweep").start();
+      if (process.env.NODE_ENV !== "test") {
+        require("./src/services/paymentSweep").start();
+        require("./src/services/maintenance").start();
+        apiMetrics.start();
+        const pruneMetrics = () => apiMetrics.prune().catch(() => {});
+        setInterval(pruneMetrics, 24 * 3600000).unref();
+      }
     });
   } catch (err) {
     logger.error("server.startup.failed", {

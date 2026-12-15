@@ -1,5 +1,5 @@
 
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 
 import { PortalLayout } from "./layouts/PortalLayout";
@@ -36,6 +36,9 @@ import { HttpErrorPage } from "./pages/HttpErrorPage";
 import { Maintenance500 } from "./pages/system/Maintenance500";
 import { ServerDown } from "./pages/system/ServerDown";
 
+// Admin panel: its own layout, loaded only when /admin is opened.
+const AdminApp = lazy(() => import("./admin/AdminApp"));
+
 // [path, form, fee category (opened by PUBLIC_SERVICES or preview mode), pharmacy?]
 const feeRoutes = [
   ["hostels", HostelsForm, "HOSTEL_FEE"],
@@ -48,6 +51,9 @@ const feeRoutes = [
 
 export default function App() {
   const { pathname } = useLocation();
+  if (/^\/admin(\/|$)/.test(pathname)) {
+    return <Suspense fallback={null}><Routes><Route path="/admin/*" element={<AdminApp />} /></Routes></Suspense>;
+  }
   const full = /^\/(terms(?:-and-conditions)?|refund-policy|privacy-policy)\/?$/i.test(pathname) ||
     (policiesVisible && /^\/privacy\/?$/i.test(pathname));
   return (

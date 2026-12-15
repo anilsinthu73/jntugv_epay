@@ -1,0 +1,236 @@
+// Admin panel: sign-in (password + authenticator), sessions, roles, maintenance mode, traffic counts.
+process.env.RECEIPT_SIGNING_KEY = "unit-test-key-with-at-least-32-bytes";
+process.env.PAYMENTS_ENABLED = "true";
+process.env.SBI_ENVIRONMENT = "LIVE";
+
+const mockModel = () => ({ findOne: jest.fn(), findAll: jest.fn(), findByPk: jest.fn(), create: jest.fn(), update: jest.fn(), destroy: jest.fn(), count: jest.fn(), upsert: jest.fn(), findAndCountAll: jest.fn() });
+jest.mock("../src/models", () => ({
+  Payment: mockModel(), AdminUser: mockModel(), AdminSession: mockModel(), AdminAudit: mockModel(), PortalSetting: mockModel(),
+  MaintenanceWindow: mockModel(), NotificationContact: mockModel(), MailLog: mockModel(), ApiMetric: mockModel(),
+  sequelize: { query: jest.fn(), fn: jest.fn(), col: jest.fn(), transaction: jest.fn() }, Sequelize: { Op: require("sequelize").Op },
+}));
+jest.mock("../src/services/paymentService", () => ({ initiate: jest.fn(), getReceipt: jest.fn(), verifyTransactionWithBank: jest.fn() }));
+
+const express = require("express");
+const bodyParser = require("body-parser");
+const request = require("supertest");
+const db = require("../src/models");
+const crypto = require("../src/utils/adminCrypto");
+const maintenance = require("../src/services/maintenance");
+const apiMetrics = require("../src/services/apiMetrics");
+
+const app = express();
+app.use(bodyParser.json());
+app.use(apiMetrics.middleware);
+app.use("/api/payment", require("../src/routes/payments"));
+app.use("/api/system", require("../src/routes/system"));
+app.use("/api/admin", require("../src/routes/admin"));
+app.use((req, res) => res.status(404).json({ error: "Not found.", code: "NOT_FOUND" }));
+
+const SECRET = crypto.newTotpSecret();
+const PASSWORD = "Correct-Horse-42-battery";
+let user;
+let sessions;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  maintenance._setState({ manual: false, window: null, upcoming: [] });
+  user = { id: 1, username: "registrar", role: "admin", display_name: "R", active: true, failed_attempts: 0, locked_until: null,
+    password_hash: crypto.hashPassword(PASSWORD), totp_secret: crypto.sealSecret(SECRET), totp_last_step: 0 };
+  user.update = jest.fn(async v => Object.assign(user, v));
+  sessions = new Map();
+  db.AdminUser.findOne.mockImplementation(async ({ where }) => (where.username === user.username ? user : null));
+  db.AdminUser.findByPk.mockImplementation(async () => ({ ...user }));
+  db.AdminUser.update.mockImplementation(async (v, { where }) => {
+    const ok = where.totp_last_step ? Object.getOwnPropertySymbols(where.totp_last_step).every(s => user.totp_last_step < where.totp_last_step[s]) : true;
+    if (ok) Object.assign(user, v);
+    return [ok ? 1 : 0];
+  });
+  db.AdminSession.create.mockImplementation(async s => { sessions.set(s.token_hash, { ...s, destroy: jest.fn(async () => sessions.delete(s.token_hash)), update: jest.fn() }); });
+  db.AdminSession.findOne.mockImplementation(async ({ where }) => sessions.get(where.token_hash) || null);
+  db.AdminSession.destroy.mockResolvedValue(0);
+  db.AdminAudit.create.mockResolvedValue({});
+});
+
+const code = (offset = 0) => crypto.totpAt(SECRET, Math.floor(Date.now() / 30000) + offset);
+// Each test signs in from its own address, so the 10-per-15-minutes sign-in limit is not shared.
+let ip = 0;
+beforeEach(() => { ip++; });
+async function login(extra = {}) {
+  return request(app).post("/api/admin/login").set("X-Real-IP", `10.0.0.${ip}`).send({ username: "registrar", password: PASSWORD, code: code(), ...extra });
+}
+const cookieOf = res => res.headers["set-cookie"][0].split(";")[0];
+
+describe("admin crypto", () => {
+  test("TOTP matches the RFC 6238 test vector", () => {
+    const secret = crypto.base32Encode(Buffer.from("12345678901234567890"));
+    expect(crypto.totpAt(secret, Math.floor(59 / 30))).toBe("287082");
+    expect(crypto.totpAt(secret, Math.floor(1111111109 / 30))).toBe("081804");
+  });
+  test("a code is accepted once, with one step of drift", () => {
+    const now = Date.now(), step = Math.floor(now / 30000);
+    expect(crypto.verifyTotp(SECRET, crypto.totpAt(SECRET, step - 1), { now })).toBe(step - 1);
+    expect(crypto.verifyTotp(SECRET, crypto.totpAt(SECRET, step), { now, lastStep: step })).toBeNull();
+    expect(crypto.verifyTotp(SECRET, crypto.totpAt(SECRET, step - 3), { now })).toBeNull();
+  });
+  test("passwords and stored secrets", () => {
+    const h = crypto.hashPassword("abc");
+    expect(crypto.verifyPassword("abc", h)).toBe(true);
+    expect(crypto.verifyPassword("abd", h)).toBe(false);
+    const sealed = crypto.sealSecret(SECRET);
+    expect(sealed).not.toContain(SECRET);
+    expect(crypto.openSecret(sealed)).toBe(SECRET);
+    expect(() => crypto.openSecret(sealed.slice(0, -2) + "AA")).toThrow();
+    expect(crypto.passwordProblem("short1")).toBeTruthy();
+    expect(crypto.passwordProblem("long-enough-password-1")).toBeNull();
+  });
+});
+
+describe("sign-in", () => {
+  test("password and current code give a strict, path-limited session cookie", async () => {
+    const res = await login();
+    expect(res.status).toBe(200);
+    expect(res.body.user).toEqual({ id: 1, username: "registrar", role: "admin", display_name: "R" });
+    const c = res.headers["set-cookie"][0];
+    expect(c).toMatch(/HttpOnly/); expect(c).toMatch(/Secure/); expect(c).toMatch(/SameSite=Strict/); expect(c).toMatch(/Path=\/api\/admin/);
+    expect([...sessions.keys()][0]).not.toBe(cookieOf(res).split("=")[1]); // only a hash is stored
+    const me = await request(app).get("/api/admin/me").set("Cookie", cookieOf(res));
+    expect(me.body.user.username).toBe("registrar");
+  });
+
+  test.each([
+    ["wrong password", { password: "nope-nope-nope-1" }],
+    ["wrong code", { code: "000000" }],
+    ["unknown user", { username: "nobody" }],
+  ])("%s gets the same answer", async (_, extra) => {
+    const res = await login(extra);
+    expect(res.status).toBe(401);
+    expect(res.body.error).toBe("Invalid username, password or authenticator code.");
+    expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+
+  test("the same code cannot be used twice", async () => {
+    const c = code();
+    expect((await login({ code: c })).status).toBe(200);
+    expect((await login({ code: c })).status).toBe(401);
+  });
+
+  test("the sign-in rate limit stops guessing from one address", async () => {
+    const results = [];
+    for (let i = 0; i < 11; i++) results.push((await login({ password: "wrong-password-0" })).status);
+    expect(results.slice(0, 10).every(s => s === 401)).toBe(true);
+    expect(results[10]).toBe(429);
+  });
+
+  test("five failures lock the account for 15 minutes", async () => {
+    for (let i = 0; i < 5; i++) await login({ password: "wrong-password-0" });
+    expect(new Date(user.locked_until) > new Date()).toBe(true);
+    const res = await login();
+    expect(res.status).toBe(401);
+    expect(res.body.error).toMatch(/15 minutes/);
+  });
+
+  test("no session, expired or idle session: sign in again", async () => {
+    expect((await request(app).get("/api/admin/overview")).status).toBe(401);
+    const res = await login();
+    const s = [...sessions.values()][0];
+    s.last_seen_at = new Date(Date.now() - 31 * 60000);
+    const idle = await request(app).get("/api/admin/me").set("Cookie", cookieOf(res));
+    expect(idle.status).toBe(401);
+    expect(s.destroy).toHaveBeenCalled();
+  });
+
+  test("changes need the X-Admin-Request header and the admin role", async () => {
+    const cookie = cookieOf(await login());
+    db.PortalSetting.upsert.mockResolvedValue();
+    db.PortalSetting.findByPk.mockResolvedValue({ value: JSON.stringify({ on: true, message: "Upgrade", by: "registrar" }) });
+    db.MaintenanceWindow.findAll.mockResolvedValue([]);
+    const noHeader = await request(app).post("/api/admin/maintenance").set("Cookie", cookie).send({ on: true });
+    expect(noHeader.status).toBe(403);
+    expect(noHeader.body.code).toBe("ADMIN_CSRF");
+    user.role = "viewer";
+    const viewer = await request(app).post("/api/admin/maintenance").set("Cookie", cookie).set("X-Admin-Request", "1").send({ on: true });
+    expect(viewer.status).toBe(403);
+    expect(viewer.body.code).toBe("ADMIN_READ_ONLY");
+    user.role = "admin";
+    const ok = await request(app).post("/api/admin/maintenance").set("Cookie", cookie).set("X-Admin-Request", "1").send({ on: true, message: "Upgrade" });
+    expect(ok.status).toBe(200);
+    expect(ok.body.current).toMatchObject({ active: true, source: "manual", message: "Upgrade" });
+    expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "maintenance.on", username: "registrar" }));
+  });
+});
+
+describe("maintenance mode", () => {
+  test("new payments and the payment page are closed; status and returns stay open", async () => {
+    maintenance._setState({ manual: true, manualMessage: "Server upgrade until 6 pm." });
+    const initiate = await request(app).post("/api/payment/initiate").send({});
+    expect(initiate.status).toBe(503);
+    expect(initiate.body).toMatchObject({ code: "MAINTENANCE", error: "Server upgrade until 6 pm." });
+    const checkout = await request(app).get("/api/payment/checkout/anything");
+    expect(checkout.body.code).toBe("MAINTENANCE");
+    const status = await request(app).get("/api/payment/status/JNTUGV0123");
+    expect(status.body.code).not.toBe("MAINTENANCE");
+    const notice = await request(app).get("/api/system/maintenance");
+    expect(notice.body).toMatchObject({ active: true, message: "Server upgrade until 6 pm." });
+  });
+
+  test("a scheduled window closes payments only while it runs, and is announced a week ahead", async () => {
+    const hour = 3600000, now = Date.now();
+    const win = { id: 3, title: "Database upgrade", message: "Payments paused.", starts_at: new Date(now + 2 * 86400000), ends_at: new Date(now + 2 * 86400000 + hour) };
+    maintenance._setState({ upcoming: [win] });
+    expect((await request(app).get("/api/system/maintenance")).body).toMatchObject({ active: false, upcoming: [{ id: 3, title: "Database upgrade" }] });
+    expect(maintenance.current().active).toBe(false);
+    const running = { ...win, starts_at: new Date(now - hour), ends_at: new Date(now + hour) };
+    maintenance._setState({ window: running, upcoming: [] });
+    expect(maintenance.current()).toMatchObject({ active: true, source: "scheduled", title: "Database upgrade" });
+    expect((await request(app).post("/api/payment/initiate").send({})).status).toBe(503);
+  });
+});
+
+describe("maintenance notices", () => {
+  test("announcement, then only the nearest due reminder, start and end; each person once", async () => {
+    const now = new Date("2026-12-20T10:00:00Z");
+    const win = { id: 9, title: "Upgrade", message: "Payments paused for an upgrade.", audiences: "PARTNER,STAFF", reminders: "1440,60",
+      status: "SCHEDULED", notices_sent: "[]", starts_at: new Date(now.getTime() + 30 * 60000), ends_at: new Date(now.getTime() + 90 * 60000) };
+    db.MaintenanceWindow.findAll.mockResolvedValue([win]);
+    db.MaintenanceWindow.update.mockImplementation(async v => Object.assign(win, v));
+    db.NotificationContact.findAll.mockResolvedValue([{ group_name: "PARTNER", email: "dev@exams.example.org" }, { group_name: "STAFF", email: "DEV@exams.example.org" }]);
+    db.MailLog.findAll.mockResolvedValue([]);
+    db.MailLog.create.mockResolvedValue({});
+    db.PortalSetting.findByPk.mockResolvedValue(null);
+    await maintenance.tick(now);
+    expect(db.MailLog.create).toHaveBeenCalledTimes(1); // one address, once (duplicates removed)
+    expect(db.MailLog.create.mock.calls[0][0]).toMatchObject({ notice: "announce", status: "SKIPPED" }); // no SMTP in tests
+    expect(JSON.parse(win.notices_sent)).toEqual(expect.arrayContaining(["announce", "remind-60", "remind-1440"]));
+    db.MailLog.create.mockClear();
+    await maintenance.tick(new Date(now.getTime() + 31 * 60000));
+    expect(win.status).toBe("ACTIVE");
+    expect(db.MailLog.create.mock.calls.map(c => c[0].notice)).toEqual(["start"]);
+    db.MailLog.create.mockClear();
+    await maintenance.tick(new Date(now.getTime() + 91 * 60000));
+    expect(win.status).toBe("COMPLETED");
+    expect(db.MailLog.create.mock.calls.map(c => c[0].notice)).toEqual(["end"]);
+  });
+
+  test("mail text names the window in India time and never contains HTML from the message", () => {
+    const m = maintenance.compose({ title: "Upgrade", message: "<b>x</b>", starts_at: new Date("2026-12-20T12:30:00Z"), ends_at: new Date("2026-12-20T13:30:00Z") }, "announce");
+    expect(m.text).toMatch(/20 Dec 2026, 6:00 pm IST/i);
+    expect(m.html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(m.subject).toBe("[JNTU-GV ePay] Scheduled maintenance: Upgrade");
+  });
+});
+
+describe("API traffic", () => {
+  test("requests are counted per route, partner and error code, without personal data", async () => {
+    apiMetrics._pending.clear();
+    await request(app).get("/api/system/health");
+    await request(app).get("/api/nothing-here");
+    await request(app).post("/api/payment/initiate").set("X-Partner-Id", "SPLSUPPLE").set("Content-Type", "application/jose").send("x");
+    await request(app).post("/api/payment/initiate").set("X-Partner-Id", "WHOEVER").set("Content-Type", "application/jose").send("x");
+    const keys = [...apiMetrics._pending.keys()].map(k => k.split("|").slice(1).join("|"));
+    expect(keys).toEqual(expect.arrayContaining([
+      "system.health||200|", "unmatched||404|NOT_FOUND",
+      "partner.initiate|SPLSUPPLE|400|PARTNER_DECRYPT", "partner.initiate|UNKNOWN|401|PARTNER_UNKNOWN",
+    ]));
+  });
+});

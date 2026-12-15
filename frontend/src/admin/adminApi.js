@@ -1,0 +1,42 @@
+// Admin panel API client: same-origin cookie session; changes carry X-Admin-Request (see backend adminAuth).
+import axios from "axios";
+import { apiClient } from "../api/paymentApi";
+
+const client = axios.create({ baseURL: apiClient.defaults.baseURL, timeout: 30000, withCredentials: true });
+client.interceptors.request.use(config => {
+  if ((config.method || "get").toLowerCase() !== "get") config.headers["X-Admin-Request"] = "1";
+  return config;
+});
+client.interceptors.response.use(r => r, err => {
+  if (err.response?.status === 401 && err.response?.data?.code === "ADMIN_SIGNIN") window.dispatchEvent(new Event("admin-signed-out"));
+  return Promise.reject(err);
+});
+
+export const errorText = err => err?.response?.data?.error || (err?.response ? `Request failed (${err.response.status}).` : "The server could not be reached.");
+
+const get = (url, params) => client.get(`/api/admin${url}`, { params }).then(r => r.data);
+const send = (method, url, data) => client.request({ method, url: `/api/admin${url}`, data }).then(r => r.data);
+
+export const adminApi = {
+  login: body => send("post", "/login", body),
+  logout: () => send("post", "/logout"),
+  me: () => get("/me"),
+  overview: () => get("/overview"),
+  payments: params => get("/payments", params),
+  payment: id => get(`/payments/${encodeURIComponent(id)}`),
+  verifyPayment: id => send("post", `/payments/${encodeURIComponent(id)}/verify`),
+  reports: params => get("/reports", params),
+  csvUrl: params => `${client.defaults.baseURL || ""}/api/admin/reports.csv?${new URLSearchParams(params)}`,
+  metrics: hours => get("/metrics", { hours }),
+  partners: () => get("/partners"),
+  maintenance: () => get("/maintenance"),
+  setMaintenance: body => send("post", "/maintenance", body),
+  createWindow: body => send("post", "/maintenance/windows", body),
+  cancelWindow: id => send("post", `/maintenance/windows/${id}/cancel`),
+  contacts: () => get("/contacts"),
+  saveContact: (id, body) => send(id ? "put" : "post", id ? `/contacts/${id}` : "/contacts", body),
+  deleteContact: id => send("delete", `/contacts/${id}`),
+  mail: () => get("/mail"),
+  testMail: to => send("post", "/mail/test", { to }),
+  audit: () => get("/audit"),
+};

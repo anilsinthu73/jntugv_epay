@@ -467,3 +467,55 @@ describe("key rotation and published keys", () => {
     }
   });
 });
+
+describe("test payments (Rs.1-10)", () => {
+  const splsupple = (extra = {}) => ({
+    payment_category: "SPECIAL_SUPPLEMENTARY", payment_subtype: "SUBJECT", subject_count: 2, amount: 15000,
+    regulation: "R20", course: "MTECH", student_roll: "22VV1D5801", student_name: "Test Candidate", email: "c@example.org",
+    mobile: "9876543210", partner_ref: "SPL-2026-000045", return_url: "https://exams.example.org/specialsupple/payment/result", ...extra,
+  });
+  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  beforeEach(() => {
+    service.initiatePartner.mockReset().mockResolvedValue({ merchantTxnId: ORDER });
+    process.env.PARTNER_TEST_PAYMENTS = `SPLSUPPLE@${today}`;
+  });
+  afterAll(() => { delete process.env.PARTNER_TEST_PAYMENTS; });
+
+  test("a test payment of 1-10 INR is accepted, marked, and every other field still checked", async () => {
+    const res = await signed("POST", "/api/payment/initiate", splsupple({ amount: 1, test_payment: true }), { partner: "SPLSUPPLE" });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ amount: "1.00", test: true, fee: "15000.00" });
+    const [data] = service.initiatePartner.mock.calls[0];
+    expect(data.amount).toBe(1);
+    expect(data.remarks).toMatch(/^\[TEST Rs\.1 for fee Rs\.15000\] 2 subjects x Rs\.7500; R20/);
+    const bad = await signed("POST", "/api/payment/initiate", splsupple({ amount: 1, test_payment: true, regulation: "R99" }), { partner: "SPLSUPPLE" });
+    expect(bad.status).toBe(400);
+  });
+
+  test.each([[0.5], [11], [7500], [1.234], ["5"]])("test amount %p is refused", async amount => {
+    const res = await signed("POST", "/api/payment/initiate", splsupple({ amount, test_payment: true }), { partner: "SPLSUPPLE" });
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].path).toEqual(["amount"]);
+  });
+
+  test("not switched on, expired, or another partner: refused; production amounts unchanged", async () => {
+    process.env.PARTNER_TEST_PAYMENTS = "SPLSUPPLE@2020-01-01";
+    expect((await signed("POST", "/api/payment/initiate", splsupple({ amount: 1, test_payment: true }), { partner: "SPLSUPPLE" })).body.code).toBe("PARTNER_TEST_DISABLED");
+    process.env.PARTNER_TEST_PAYMENTS = `SPLSUPPLE@${today}`;
+    const exams = await signed("POST", "/api/payment/initiate", certificateRequest({ amount: 1, test_payment: true }));
+    expect(exams.body.code).toBe("PARTNER_TEST_DISABLED");
+    const prod = await signed("POST", "/api/payment/initiate", splsupple({ amount: 1 }), { partner: "SPLSUPPLE" });
+    expect(prod.status).toBe(400); // without test_payment the real fee is required
+    expect((await signed("POST", "/api/payment/initiate", splsupple(), { partner: "SPLSUPPLE" })).status).toBe(201);
+    expect(service.initiatePartner.mock.calls.at(-1)[0].remarks).not.toMatch(/TEST/);
+  });
+
+  test("the signed result and status check say test: true", async () => {
+    service.callback.mockResolvedValue({ merchantTxnId: ORDER, status: "SUCCESS" });
+    service.getPartnerOrder.mockResolvedValue({ merchantTxnId: ORDER, partner_id: "SPLSUPPLE", partner_ref: "SPL-1",
+      partner_return_url: "https://exams.example.org/specialsupple/payment/result", amount: "1.00", status: "SUCCESS", bankTxnId: "1", remarks: "[TEST Rs.1 for fee Rs.7500] 1 subject" });
+    const res = await request(app).post("/api/payment/success").type("form").send({ encData: "x" });
+    const { claims } = await openReply(new URL(res.headers.location).searchParams.get("result"), "SPLSUPPLE");
+    expect(claims.data).toMatchObject({ status: "SUCCESS", amount: "1.00", test: true });
+  });
+});

@@ -9,6 +9,7 @@ const {
 } = require("../utils/partnerAuth");
 const { issueCheckoutToken, readCheckoutToken } = require("../utils/checkoutToken");
 const { openServices } = require("../config/services");
+const testMode = require("../utils/partnerTestMode");
 
 function bankReference(gatewayResponse) {
   try {
@@ -75,9 +76,34 @@ async function initiatePartnerPayment(req, res) {
   } catch (err) {
     return partnerAuthFailed(res, err);
   }
-  const reply = (status, code, error, extra = {}) => partnerReply(res, partner, status, { error, code, ...extra });
+  const reply = (status, code, error, extra = {}) => {
+    if (status >= 400) {
+      // Field names and rule only, never the values sent.
+      const fields = (extra.details || []).map(d => `${(d.path || []).join(".")}:${d.code || "invalid"}`).slice(0, 10);
+      logger.warn("partner.payment.rejected", { partner: partner.id, status, errorCode: code, fields });
+    }
+    return partnerReply(res, partner, status, { error, code, ...extra });
+  };
   try {
-    const data = PaymentInitiateSchema.parse(fields);
+    // Test payment (Rs.1-10) when switched on for this partner; all other fields follow the production rules.
+    let test = null;
+    if (fields.test_payment === true) {
+      const until = testMode.testUntil(partner.id);
+      if (!until) return reply(403, "PARTNER_TEST_DISABLED", "Test payments are not switched on for this partner.");
+      if (!testMode.validTestAmount(fields.amount)) {
+        return reply(400, "VALIDATION_ERROR", "Validation Error", {
+          details: [{ code: "custom", message: `Test amount must be ${testMode.TEST_MIN} to ${testMode.TEST_MAX} INR`, path: ["amount"] }],
+        });
+      }
+      test = { amount: fields.amount, fee: testMode.productionFee(fields), until };
+    } else if (fields.test_payment !== undefined && fields.test_payment !== false) {
+      return reply(400, "VALIDATION_ERROR", "Validation Error", { details: [{ code: "custom", message: "test_payment must be true or false", path: ["test_payment"] }] });
+    }
+    const data = PaymentInitiateSchema.parse(test && test.fee !== null ? { ...fields, amount: test.fee } : fields);
+    if (test) {
+      data.amount = test.amount;
+      data.remarks = testMode.testRemarks(test.amount, test.fee ?? "?", data.remarks);
+    }
     const extra = PartnerFieldsSchema.parse(fields);
     if (!partner.categories.includes(data.payment_category)) {
       return reply(403, "PARTNER_CATEGORY", "This partner may not collect this fee category.");
@@ -100,11 +126,12 @@ async function initiatePartnerPayment(req, res) {
     const { merchantTxnId } = await paymentService.initiatePartner(data, { id: partner.id, ref: extra.partner_ref, returnUrl });
     const { token, expiresAt } = issueCheckoutToken(merchantTxnId);
     const base = (process.env.APP_BASE_URL || "").replace(/\/$/, "");
-    logger.info("partner.payment.created", { partner: partner.id, signKid });
+    logger.info("partner.payment.created", { partner: partner.id, signKid, ...(test ? { test: true } : {}) });
     return partnerReply(res, partner, 201, {
       merchantTxnId,
       partner_ref: extra.partner_ref,
       amount: Number(data.amount).toFixed(2),
+      ...(test ? { test: true, fee: test.fee === null ? null : Number(test.fee).toFixed(2), test_until: test.until.toISOString() } : {}),
       checkout_url: `${base}/pay/${token}`,
       expires_at: expiresAt,
     });
@@ -160,7 +187,7 @@ async function returnLocation(order) {
   if (back) {
     return resultUrl(partner, back, {
       merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
-      status: order.status, amount: order.amount, atrn: order.bankTxnId,
+      status: order.status, amount: order.amount, atrn: order.bankTxnId, test: testMode.isTestOrder(order.remarks),
     });
   }
   return `${base}/payment/${resultPage(order.status)}?merchantTxnId=${encodeURIComponent(order.merchantTxnId)}`;
@@ -190,6 +217,7 @@ exports.partnerStatus = async (req, res) => {
       partner_ref: order.partner_ref,
       status: order.status,
       amount: Number(order.amount).toFixed(2),
+      ...(testMode.isTestOrder(order.remarks) ? { test: true } : {}),
       // ATRN = SBI ePay transaction reference: verify the payment with this number.
       atrn: order.bankTxnId || null,
       // The payer's bank's own reference (e.g. UPI/NEFT number); informational, not a verification number.
@@ -256,7 +284,7 @@ exports.clientReturnHandler = async (req, res) => {
     if (back) {
       return res.redirect(303, await resultUrl(partner, back, {
         merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
-        status: order.status, amount: order.amount, atrn: order.bankTxnId,
+        status: order.status, amount: order.amount, atrn: order.bankTxnId, test: testMode.isTestOrder(order.remarks),
       }));
     }
     return res.redirect(303, `${base}/payment/${page}?merchantTxnId=${encodeURIComponent(result.merchantTxnId)}`);

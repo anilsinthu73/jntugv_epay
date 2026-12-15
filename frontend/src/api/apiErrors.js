@@ -22,7 +22,7 @@ export function describeApiError(err) {
   if (status === 400 && data.code !== "BAD_REQUEST") {
     return { message: data.details?.[0]?.message || "Some details are not valid. Please check the form and try again." };
   }
-  if (status === 503 && data.code === "PAYMENTS_UNAVAILABLE") return { route: "/system/maintenance" };
+  if (status === 503 && (data.code === "PAYMENTS_UNAVAILABLE" || data.code === "MAINTENANCE")) return { route: "/system/maintenance" };
   if (status === 503 && (data.code === "FEE_SETTLEMENT_UNAVAILABLE" || data.code === "SERVICE_DISABLED")) return { route: "/page-disabled" };
   if (status === 502 || status === 504) return { route: "/system/server-down" };
   if (status >= 400 && status < 600) return { route: `/error/${status}` };

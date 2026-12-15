@@ -332,7 +332,9 @@ exports.initiate = async (data) => {
 // same partner_ref is not charged again. The student's browser is sent to checkout_url on this portal.
 exports.initiatePartner = async (data, partner) => {
   const paid = await Payment.findOne({
-    where: { partner_id: partner.id, partner_ref: partner.ref, status: "SUCCESS" },
+    // A Rs.1-10 test payment (remarks "[TEST ...]") does not count as paying the application.
+    where: { partner_id: partner.id, partner_ref: partner.ref, status: "SUCCESS",
+      [Op.or]: [{ remarks: null }, { remarks: { [Op.notLike]: "[TEST%" } }] },
     attributes: ["merchantTxnId"],
   });
   if (paid) {
@@ -405,7 +407,7 @@ exports.checkout = async merchantTxnId => {
 // Partner fields of an order, used to send the student back with a signed result.
 exports.getPartnerOrder = merchantTxnId => Payment.findOne({
   where: { merchantTxnId },
-  attributes: ["merchantTxnId", "partner_id", "partner_ref", "partner_return_url", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "updatedAt"],
+  attributes: ["merchantTxnId", "partner_id", "partner_ref", "partner_return_url", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "remarks", "updatedAt"],
   raw: true,
 });
 

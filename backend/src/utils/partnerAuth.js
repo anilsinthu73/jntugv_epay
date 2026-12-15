@@ -246,6 +246,7 @@ async function resultUrl(partner, returnUrl, result, now = Date.now()) {
     status: result.status,
     amount: Number(result.amount).toFixed(2),
     atrn: result.atrn || "",
+    ...(result.test ? { test: true } : {}), // a Rs.1-10 test payment: never mark a real application paid
   };
   const url = new URL(returnUrl);
   url.searchParams.set("result", await sealForPartner(partner, "result", { data }, { lifetime: RESULT_LIFETIME_SECONDS, now }));
