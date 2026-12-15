@@ -50,7 +50,8 @@ module.exports = (sequelize, DataTypes) => {
 
     // Status & Gateway
     status: {
-      type: DataTypes.ENUM('INITIATED', 'PENDING', 'SUCCESS', 'FAILED', 'REFUNDED'),
+      // CANCELLED: the student cancelled (our page or SBI's); EXPIRED: never paid, closed by the sweep.
+      type: DataTypes.ENUM('INITIATED', 'PENDING', 'SUCCESS', 'FAILED', 'REFUNDED', 'CANCELLED', 'EXPIRED'),
       defaultValue: "INITIATED",
     },
     bankTxnId: { type: DataTypes.STRING(100) },
@@ -67,7 +68,7 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     tableName: 'payments',
     timestamps: true,
-    indexes: [{ fields: ["partner_id", "partner_ref"] }]
+    indexes: [{ fields: ["partner_id", "partner_ref"] }, { fields: ["status", "createdAt"] }]
   });
 
   return Payment;

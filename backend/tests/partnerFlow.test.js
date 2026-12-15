@@ -39,6 +39,7 @@ jest.mock("../src/services/paymentService", () => ({
   getPartnerOrder: jest.fn(),
   verifyTransactionWithBank: jest.fn(),
   callback: jest.fn(),
+  cancelOrder: jest.fn(),
 }));
 
 const express = require("express");
@@ -254,6 +255,39 @@ describe("return to the partner", () => {
     const { claims } = await openReply(url.searchParams.get("result"));
     expect(claims).toMatchObject({ iss: "pay.jntugv.edu.in", aud: "EXAMS", purpose: "result" });
     expect(claims.data).toEqual({ merchantTxnId: ORDER, partner_ref: "EXM-2026-000123", status: "SUCCESS", amount: "250.00", atrn: "5386708540212" });
+  });
+
+  test("cancel on the payment page closes the order and returns a signed CANCELLED result", async () => {
+    service.cancelOrder.mockResolvedValue({
+      merchantTxnId: ORDER, partner_id: "EXAMS", partner_ref: "EXM-2026-000123",
+      partner_return_url: "https://exams.example.org/payment/result", amount: "250.00", status: "CANCELLED", bankTxnId: null,
+    });
+    const { token } = issueCheckoutToken(ORDER);
+    const res = await request(app).post(`/api/payment/checkout/${token}/cancel`);
+    expect(res.status).toBe(200);
+    expect(service.cancelOrder).toHaveBeenCalledWith(ORDER);
+    const url = new URL(res.body.redirect);
+    expect(url.origin + url.pathname).toBe("https://exams.example.org/payment/result");
+    const { claims } = await openReply(url.searchParams.get("result"));
+    expect(claims.data).toMatchObject({ merchantTxnId: ORDER, status: "CANCELLED", atrn: "" });
+  });
+
+  test("cancel works on an expired link but not on a forged one", async () => {
+    service.cancelOrder.mockResolvedValue({ merchantTxnId: ORDER, partner_id: null, status: "CANCELLED" });
+    const { token } = issueCheckoutToken(ORDER, Date.now() - 60 * 60 * 1000);
+    const ok = await request(app).post(`/api/payment/checkout/${token}/cancel`);
+    expect(ok.body).toEqual({ status: "CANCELLED", redirect: `https://pay.example.org/payment/failure?merchantTxnId=${ORDER}` });
+    service.cancelOrder.mockClear();
+    const forged = await request(app).post(`/api/payment/checkout/${token.slice(0, -4)}0000/cancel`);
+    expect(forged.status).toBe(404);
+    expect(service.cancelOrder).not.toHaveBeenCalled();
+  });
+
+  test.each([["CANCELLED"], ["EXPIRED"], ["FAILED"]])("a %s return goes to the failure page", async status => {
+    service.callback.mockResolvedValue({ merchantTxnId: ORDER, status });
+    service.getPartnerOrder.mockResolvedValue({ merchantTxnId: ORDER, partner_id: null });
+    const res = await request(app).post("/api/payment/failure").type("form").send({ encData: "x" });
+    expect(res.headers.location).toBe(`https://pay.example.org/payment/failure?merchantTxnId=${ORDER}`);
   });
 
   test("this portal's own orders still go to the receipt page", async () => {

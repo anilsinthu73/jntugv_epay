@@ -136,6 +136,38 @@ exports.checkout = async (req, res) => {
   }
 };
 
+// The student pressed "Cancel" on the payment page. Closes the order (unless SBI already has it) and
+// tells the browser where to go: back to the partner portal with a signed result, or to this portal's page.
+exports.cancelCheckout = async (req, res) => {
+  const token = readCheckoutToken(req.params.token);
+  if (!token) return apiError(res, 404, "CHECKOUT_INVALID", "This payment link is not valid.");
+  try {
+    const order = await paymentService.cancelOrder(token.merchantTxnId);
+    if (!order) return apiError(res, 404, "CHECKOUT_INVALID", "This payment link is not valid.");
+    return res.json({ status: order.status, redirect: await returnLocation(order) });
+  } catch (err) {
+    logger.error("payment.cancel.failed", { errorName: err.name, errorCode: err.code });
+    return apiError(res, 500, "CANCEL_FAILED", "The payment could not be cancelled. Please try again.");
+  }
+};
+
+// Where the student's browser goes once an order is settled: the partner's return_url with a signed
+// result, or this portal's receipt page.
+async function returnLocation(order) {
+  const base = (process.env.APP_BASE_URL || "").replace(/\/$/, "");
+  const partner = order?.partner_id && partnerConfig(order.partner_id);
+  const back = partner && allowedReturnUrl(partner, order.partner_return_url);
+  if (back) {
+    return resultUrl(partner, back, {
+      merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
+      status: order.status, amount: order.amount, atrn: order.bankTxnId,
+    });
+  }
+  return `${base}/payment/${resultPage(order.status)}?merchantTxnId=${encodeURIComponent(order.merchantTxnId)}`;
+}
+
+const resultPage = status => status === "SUCCESS" ? "success" : ["FAILED", "CANCELLED", "EXPIRED"].includes(status) ? "failure" : "return";
+
 // Signed status check for a partner's own orders (bank-verified while still open).
 exports.partnerStatus = async (req, res) => {
   let partner;
@@ -215,11 +247,7 @@ exports.clientReturnHandler = async (req, res) => {
   try {
     const result = await paymentService.callback({ ...req.query, ...req.body });
     if (!result) return res.redirect(303, base + "/payment/error");
-    const page = result.status === "SUCCESS"
-      ? "success"
-      : result.status === "FAILED"
-        ? "failure"
-        : "return";
+    const page = resultPage(result.status);
     logger.info("payment.return.verified", { status: result.status, page });
     // Orders started by a partner portal go back to that portal with a signed result.
     const order = await paymentService.getPartnerOrder(result.merchantTxnId);

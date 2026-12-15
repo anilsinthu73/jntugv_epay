@@ -108,6 +108,8 @@ const PORT = process.env.PORT || 4000;
     const HOST = process.env.HOST || "127.0.0.1";
     https.createServer(sslOptions, app).listen(PORT, HOST, () => {
       logger.info("server.started", { port: PORT, host: HOST });
+      // Closes abandoned payments and re-checks pending ones with SBI (docs/payment-lifecycle-policy.md).
+      if (process.env.NODE_ENV !== "test") require("./src/services/paymentSweep").start();
     });
   } catch (err) {
     logger.error("server.startup.failed", {

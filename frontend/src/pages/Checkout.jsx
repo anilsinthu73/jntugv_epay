@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useParams, Navigate } from "react-router-dom";
-import { getCheckout } from "../api/paymentApi";
+import { getCheckout, cancelCheckout } from "../api/paymentApi";
 import { describeApiError } from "../api/apiErrors";
 import { PageHero } from "../components/PageHero";
 import { PaySummary, payLabel } from "../components/PaySummary";
@@ -77,7 +77,7 @@ export function Checkout() {
   const { summary, gateway } = state;
   if (!gateway) {
     // Order already completed or closed: show its receipt instead of paying again.
-    const page = summary.status === "SUCCESS" ? "success" : summary.status === "FAILED" ? "failure" : "return";
+    const page = summary.status === "SUCCESS" ? "success" : ["FAILED", "CANCELLED", "EXPIRED"].includes(summary.status) ? "failure" : "return";
     return <Navigate to={`/payment/${page}?merchantTxnId=${encodeURIComponent(summary.merchantTxnId)}`} replace />;
   }
 
@@ -112,6 +112,19 @@ export function Checkout() {
     formRef.current.submit();
   }
 
+  // Close the order on this portal, then return to the partner portal with a signed "CANCELLED" result.
+  async function cancel(e) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { redirect } = await cancelCheckout(token);
+      window.location.assign(redirect || partner.url);
+    } catch {
+      window.location.assign(partner.url);
+    }
+  }
+
   return (
     <div className="form-page">
       <PageHero eyebrow={`JNTU-GV · ${partner.name}`} title="Confirm and pay" steps={["Apply on " + partner.label, "Confirm fee", "Pay securely with SBI ePay"]}>
@@ -130,7 +143,7 @@ export function Checkout() {
           <p className="form-foot">
             <Icon name="shield" /> You will be taken to SBI ePay. After payment you return to {partner.label} automatically.
           </p>
-          <p className="form-foot"><a href={partner.url}>Cancel and go back to {partner.label}</a></p>
+          <p className="form-foot"><a href={partner.url} onClick={cancel}>Cancel and go back to {partner.label}</a></p>
         </form>
       </div>
       <form ref={formRef} method={gateway.method} action={gateway.action} style={{ display: "none" }}>

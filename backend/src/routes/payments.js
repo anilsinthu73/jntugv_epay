@@ -26,6 +26,7 @@ function requireLivePayments(req, res, next) {
 const joseBody = bodyParser.text({ type: "application/jose", limit: "32kb" });
 router.post("/initiate", initiateLimits, requireLivePayments, joseBody, paymentController.initiatePayment);
 router.get("/checkout/:token", readLimit, requireLivePayments, paymentController.checkout);
+router.post("/checkout/:token/cancel", readLimit, paymentController.cancelCheckout);
 router.get("/partner/status/:merchantTxnId", partnerLimit, paymentController.partnerStatus);
 router.get("/partner/jwks.json", readLimit, paymentController.partnerJwks);
 router.get("/initiate", (req, res) => res.set("Allow", "POST").status(405).json({ error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }));

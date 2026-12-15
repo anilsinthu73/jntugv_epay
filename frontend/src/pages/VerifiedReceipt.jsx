@@ -14,6 +14,10 @@ const STATES = {
     text: "The bank reported that this payment did not go through. If money was debited, do not pay again; contact support with the order reference." },
   REFUNDED: { tone: "info", icon: "refresh", title: "Payment refunded", doc: "Transaction advice",
     text: "This payment has been refunded to the original payment method." },
+  CANCELLED: { tone: "danger", icon: "xCircle", title: "Payment cancelled", doc: "Transaction advice",
+    text: "This payment was cancelled before it was completed. If money was debited, do not pay again; contact support with the order reference. Otherwise start again from the portal where you applied." },
+  EXPIRED: { tone: "danger", icon: "clock", title: "Payment not completed", doc: "Transaction advice",
+    text: "This payment was started but never completed, so it was closed. If money was debited, do not pay again; contact support with the order reference. Otherwise start again from the portal where you applied." },
   PENDING: { tone: "warning", icon: "clock", title: "Payment being confirmed", doc: "Transaction advice",
     text: "The bank has not yet confirmed this payment. Do not pay again; check again in a few minutes." },
 };

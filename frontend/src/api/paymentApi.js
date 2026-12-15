@@ -76,6 +76,12 @@ export async function getCheckout(token) {
   return { summary: res.data.summary, gateway };
 }
 
+// The student cancels on the payment page. Returns { status, redirect }: where to send the browser next.
+export async function cancelCheckout(token) {
+  const res = await apiClient.post(`/api/payment/checkout/${encodeURIComponent(token)}/cancel`);
+  return res.data;
+}
+
 export async function getPaymentStatus(merchantTxnId) {
   const res = await apiClient.get(`/api/payment/payment-response/${merchantTxnId}`);
   return res.data;

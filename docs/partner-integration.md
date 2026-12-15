@@ -235,7 +235,7 @@ Decrypt and verify it as a reply, with `purpose: "result"` (valid 15 minutes). I
 |---|---|
 | `merchantTxnId` | `JNTUGV0123456789abcdef01234567` |
 | `partner_ref` | your application number |
-| `status` | `SUCCESS`, `FAILED`, `PENDING` or `INITIATED` (student cancelled / not completed) |
+| `status` | `SUCCESS` (paid), `PENDING` (SBI still confirming: check again), or not paid: `FAILED`, `CANCELLED` (student pressed cancel, here or at SBI), `EXPIRED` (never completed). See [payment lifecycle policy](payment-lifecycle-policy.md). |
 | `amount` | `250.00` |
 | `atrn` | SBI ePay transaction reference (ATRN): the number that verifies the payment with SBI ePay; empty if none |
 

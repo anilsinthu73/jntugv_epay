@@ -15,12 +15,16 @@ Every `/api/payment` response carries `Cache-Control: no-store`.
 | `GET /history/:studentRoll` | Retired. Always `403`. |
 | `POST /initiate` with `X-Partner-Id` | From a partner portal (`EXAMS` for `CERTIFICATE`; `CPDFCI` for `PROGRAMME`; `SPLSUPPLE` for `SPECIAL_SUPPLEMENTARY`). Body `application/jose`: JWE (ECDH-ES+A256KW / A256GCM, to this portal's key) of a JWS (ES256, the partner's key). Reply is a JWE/JWS to the partner: `201 { merchantTxnId, partner_ref, amount, checkout_url, expires_at }`; `409 ALREADY_PAID` if the `partner_ref` is already paid. Separate rate limit (600/min). Full contract: [docs/partner-integration.md](docs/partner-integration.md). |
 | `GET /checkout/:token` | Used by the `/pay/:token` page. Valid 15-minute link → `{ summary, gateway }` (gateway `null` once the order is closed) and sets the receipt cookie; `410 CHECKOUT_EXPIRED`, `404 CHECKOUT_INVALID`. |
+| `POST /checkout/:token/cancel` | The student's "Cancel" on `/pay/:token` (expired links accepted). Closes an open order as `CANCELLED` unless SBI already has it → `{ status, redirect }` (partner `return_url` with a signed result, or this portal's page). |
 | `GET /partner/jwks.json` | This portal's public signing and encryption keys (JWKS). |
 | `GET /partner/status/:merchantTxnId` | `Authorization: Bearer <JWS>`; encrypted reply. The partner's own order only (`404` otherwise); open orders are re-checked with SBI. |
 
 Partner orders return the student to the partner's `return_url` (HTTPS on its registered origin) with
 `?result=<JWE>` (signed by this portal, encrypted to the partner) instead of this portal's receipt page. Partner-only
 categories are refused from the public form (`403 PARTNER_ONLY`). Keys: [docs/partner-key-policy.md](docs/partner-key-policy.md).
+
+Statuses: `INITIATED`, `PENDING`, `SUCCESS`, `FAILED`, `CANCELLED`, `EXPIRED`, `REFUNDED`. Abandoned orders are closed by a
+background sweep: [docs/payment-lifecycle-policy.md](docs/payment-lifecycle-policy.md).
 
 ## `/api/system`
 

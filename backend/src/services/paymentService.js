@@ -4,6 +4,7 @@ const { hostedFormKey } = require("../config/production");
 const Payment = db.Payment;
 const SBIChecksum = require("../utils/encryptor");
 const { randomBytes } = require("crypto");
+const { Op } = require("sequelize");
 const logger = require("../utils/logger");
 const { logEncrypt, logDecrypt } = require("../utils/sbiCryptoLog");
 const { PROGRAMME_FEES } = require("../validators/paymentValidator");
@@ -11,12 +12,17 @@ const aes = new SBIChecksum();
 
 
 const successStatuses = new Set(["SUCCESS", "PAID"]);
-const failedStatuses = new Set(["FAIL", "FAILED", "ABORT", "ABORTED"]);
+const failedStatuses = new Set(["FAIL", "FAILED"]);
+// The payer pressed cancel / went back on the SBI page.
+const cancelledStatuses = new Set(["ABORT", "ABORTED", "CANCEL", "CANCELLED", "CANCELED"]);
+// Orders that are closed without money: only a later SUCCESS or REFUNDED from SBI changes them.
+const CLOSED_STATUSES = ["FAILED", "CANCELLED", "EXPIRED"];
 
 function mapBankStatus(status) {
   const normalized = String(status || "").toUpperCase();
   if (successStatuses.has(normalized)) return "SUCCESS";
   if (failedStatuses.has(normalized)) return "FAILED";
+  if (cancelledStatuses.has(normalized)) return "CANCELLED";
   if (normalized === "PENDING") return "PENDING";
   if (normalized === "REFUNDED") return "REFUNDED";
   return "PENDING";
@@ -51,7 +57,7 @@ function deriveSbiReturnUrl(returnUrl, outcome) {
 
 function parseSbiBrowserResponse(decrypted) {
   const parts = String(decrypted || "").split("|");
-  const statusCandidates = ["SUCCESS", "PAID", "FAIL", "FAILED", "PENDING", "ABORT", "ABORTED", "REFUNDED"];
+  const statusCandidates = ["SUCCESS", "PAID", "FAIL", "FAILED", "PENDING", "ABORT", "ABORTED", "CANCEL", "CANCELLED", "CANCELED", "REFUNDED"];
   const statusIndex = parts.findIndex((part) => statusCandidates.includes(String(part || "").toUpperCase()));
 
   if (
@@ -336,7 +342,30 @@ exports.initiatePartner = async (data, partner) => {
     throw error;
   }
   const merchantTxnId = await createOrder(data, partner);
+  // A new request for the same application replaces its earlier unpaid links, so only one can be paid.
+  const [superseded] = await Payment.update({ status: "CANCELLED" }, {
+    where: { partner_id: partner.id, partner_ref: partner.ref, status: "INITIATED", merchantTxnId: { [Op.ne]: merchantTxnId } },
+  });
+  if (superseded) logger.info("partner.payment.superseded", { partner: partner.id, count: superseded });
   return { merchantTxnId };
+};
+
+// The student pressed "Cancel" on the payment page (before or instead of paying at SBI).
+// If SBI already has the order (paid in another tab, say), SBI's status wins; otherwise it is CANCELLED.
+// A later SUCCESS from SBI still overrides CANCELLED, so cancelling can never lose a payment.
+exports.cancelOrder = async merchantTxnId => {
+  const order = await exports.getPartnerOrder(merchantTxnId);
+  if (!order || !order.partner_id) return null;
+  if (order.status !== "INITIATED") return order;
+  try {
+    const checked = await exports.verifyTransactionWithBank(merchantTxnId);
+    if (checked && checked.status !== "INITIATED") return exports.getPartnerOrder(merchantTxnId);
+  } catch (err) {
+    logger.warn("payment.cancel.bank_check_failed", { errorName: err.name });
+  }
+  await Payment.update({ status: "CANCELLED" }, { where: { merchantTxnId, status: "INITIATED" } });
+  logger.info("payment.cancelled", { partner: order.partner_id });
+  return exports.getPartnerOrder(merchantTxnId);
 };
 
 // Payment page for a partner order: the SBI form plus what the student is paying for.
@@ -490,7 +519,14 @@ exports.queryBankStatus = async (merchantTxnId, amount) => {
     signal: AbortSignal.timeout(20000),
   });
   if (!response.ok) throw new Error(`SBI status query returned HTTP ${response.status}`);
-  const packet = parseSbiBrowserResponse((await response.text()).trim());
+  const text = (await response.text()).trim();
+  const parts = text.split("|");
+  // SBI has no record of the order: the payer never reached (or never submitted) the SBI page.
+  if (parts.length >= 16 && parts[0] === merchantId && parts[6] === merchantTxnId &&
+      /^no records? found$/i.test(String(parts[2]).trim()) && clean(parts[1]) === null) {
+    return { orderRefNumber: merchantTxnId, notFound: true };
+  }
+  const packet = parseSbiBrowserResponse(text);
   if (!packet || packet.format !== "DOUBLE_VERIFICATION") throw new Error("Unrecognised SBI status query response");
   return {
     orderRefNumber: packet.merchantTxnId,
@@ -526,6 +562,10 @@ exports.verifyTransactionWithBank = async merchantTxnId => {
   const txn = await exports.getStatus(merchantTxnId);
   if (!txn) return null;
   const row = await exports.queryBankStatus(merchantTxnId, txn.amount);
+  if (row?.notFound && row.orderRefNumber === merchantTxnId) {
+    // Nothing at SBI: leave the order as it is (the sweep expires abandoned ones).
+    return { ...txn, bankRecord: false };
+  }
   const amount = String(row?.orderAmount ?? "");
   if (!row || row.orderRefNumber !== merchantTxnId || !/^\d+(\.\d{1,2})?$/.test(amount) ||
       Number(amount) !== Number(txn.amount) || row.currency !== "INR" ||
@@ -535,7 +575,7 @@ exports.verifyTransactionWithBank = async merchantTxnId => {
   const status = mapBankStatus(row.orderStatus);
   const terminal = txn.status === "REFUNDED" ||
     (txn.status === "SUCCESS" && status !== "REFUNDED") ||
-    (txn.status === "FAILED" && status === "PENDING");
+    (CLOSED_STATUSES.includes(txn.status) && !["SUCCESS", "REFUNDED"].includes(status));
   const bankDetails = row.details ? {
     bankTxnId: row.bankReference || txn.bankTxnId,
     payment_mode: row.payMode || txn.payment_mode,
