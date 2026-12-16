@@ -1,6 +1,6 @@
 {
   "name": "jntugv-payments-backend",
-  "version": "1.0.0",
+  "version": "1.5.3",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
