@@ -107,7 +107,7 @@ describe("sign-in", () => {
   test("password and current code give a strict, path-limited session cookie", async () => {
     const res = await login();
     expect(res.status).toBe(200);
-    expect(res.body.user).toEqual({ id: 1, username: "registrar", role: "admin", display_name: "R" });
+    expect(res.body.user).toEqual({ id: 1, username: "registrar", role: "admin", display_name: "R", payment_scope: null });
     const c = res.headers["set-cookie"][0];
     expect(c).toMatch(/HttpOnly/); expect(c).toMatch(/Secure/); expect(c).toMatch(/SameSite=Strict/); expect(c).toMatch(/Path=\/api\/admin/);
     expect([...sessions.keys()][0]).not.toBe(cookieOf(res).split("=")[1]); // only a hash is stored
@@ -174,6 +174,68 @@ describe("sign-in", () => {
     expect(ok.status).toBe(200);
     expect(ok.body.current).toMatchObject({ active: true, source: "manual", message: "Upgrade" });
     expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "maintenance.on", username: "registrar" }));
+  });
+});
+
+describe("team accounts limited to one payment category", () => {
+  const SPL = { merchantTxnId: "JNTUGVspl1", payment_category: "SPECIAL_SUPPLEMENTARY", status: "PENDING", email: "student@example.org", mobile: "9876543210", gateway_response: null };
+  const OTHER = { ...SPL, merchantTxnId: "JNTUGVadm1", payment_category: "ADMISSION" };
+  async function teamSession() {
+    Object.assign(user, { role: "viewer", payment_scope: "SPECIAL_SUPPLEMENTARY" });
+    return cookieOf(await login());
+  }
+
+  test("sign-in tells the panel the account's scope", async () => {
+    Object.assign(user, { role: "viewer", payment_scope: "SPECIAL_SUPPLEMENTARY" });
+    const res = await login();
+    expect(res.body.user).toMatchObject({ role: "viewer", payment_scope: "SPECIAL_SUPPLEMENTARY" });
+    const me = await request(app).get("/api/admin/me").set("Cookie", cookieOf(res));
+    expect(me.body.user.payment_scope).toBe("SPECIAL_SUPPLEMENTARY");
+  });
+
+  test("the list only ever shows its own category, whatever filter is asked for", async () => {
+    const cookie = await teamSession();
+    db.Payment.findAndCountAll.mockResolvedValue({ rows: [SPL], count: 1 });
+    const res = await request(app).get("/api/admin/payments?category=ADMISSION&partner=NONE").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(db.Payment.findAndCountAll.mock.calls[0][0].where.payment_category).toBe("SPECIAL_SUPPLEMENTARY");
+    expect(res.body.rows[0].mobile).toBe("••••••3210");
+  });
+
+  test("a payment of another category is not found; its own is shown masked", async () => {
+    const cookie = await teamSession();
+    db.Payment.findOne.mockResolvedValueOnce(OTHER);
+    expect((await request(app).get("/api/admin/payments/JNTUGVadm1").set("Cookie", cookie)).status).toBe(404);
+    db.Payment.findOne.mockResolvedValueOnce(SPL);
+    const own = await request(app).get("/api/admin/payments/JNTUGVspl1").set("Cookie", cookie);
+    expect(own.status).toBe(200);
+    expect(own.body.order.email).not.toBe(SPL.email);
+  });
+
+  test("the CSV is limited to its own category", async () => {
+    const cookie = await teamSession();
+    db.Payment.findAll.mockResolvedValue([]);
+    const res = await request(app).get("/api/admin/payments.csv?status=SUCCESS").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(db.Payment.findAll.mock.calls[0][0].where).toMatchObject({ payment_category: "SPECIAL_SUPPLEMENTARY", status: "SUCCESS" });
+    expect(res.headers["content-disposition"]).toMatch(/jntugv-special-supplementary-payments-/);
+  });
+
+  test.each([
+    ["get", "/api/admin/overview"], ["get", "/api/admin/reports"], ["get", "/api/admin/reports.csv"], ["get", "/api/admin/metrics"],
+    ["get", "/api/admin/partners"], ["get", "/api/admin/maintenance"], ["get", "/api/admin/contacts"], ["get", "/api/admin/audit"],
+    ["post", "/api/admin/payments/JNTUGVspl1/verify"], ["post", "/api/admin/maintenance"],
+  ])("everything else is refused: %s %s", async (method, url) => {
+    const cookie = await teamSession();
+    const res = await request(app)[method](url).set("Cookie", cookie).set("X-Admin-Request", "1").send({});
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("ADMIN_SCOPE");
+  });
+
+  test("a plain viewer still cannot download the payments CSV", async () => {
+    user.role = "viewer";
+    const cookie = cookieOf(await login());
+    expect((await request(app).get("/api/admin/payments.csv").set("Cookie", cookie)).status).toBe(403);
   });
 });
 

@@ -8,6 +8,9 @@ const STATUSES = ["SUCCESS", "PENDING", "INITIATED", "FAILED", "CANCELLED", "EXP
 const STATUS_TONE = { SUCCESS: "good", PENDING: "warn", INITIATED: "info", FAILED: "bad", CANCELLED: "muted", EXPIRED: "muted", REFUNDED: "info" };
 const label = s => String(s || "—").replaceAll("_", " ").toLowerCase().replace(/^\w/, c => c.toUpperCase());
 
+const SCOPE_NAMES = { SPECIAL_SUPPLEMENTARY: "Special supplementary", CERTIFICATE: "Degree certificate", PROGRAMME: "CPDFCI programme" };
+export const scopeName = s => SCOPE_NAMES[s] || label(s);
+
 export const Status = ({ value }) => <span className={`adm-pill ${STATUS_TONE[value] || "muted"}`}>{label(value)}</span>;
 export const Loading = ({ state }) => state.error ? <p className="adm-error" role="alert">{state.error} <button type="button" className="adm-link" onClick={state.reload}>Retry</button></p> : <p className="adm-muted">Loading…</p>;
 export const PageHead = ({ title, children }) => <div className="adm-head"><h1>{title}</h1><div className="adm-head-actions">{children}</div></div>;
@@ -68,7 +71,23 @@ export function Overview() {
 
 /* ---------------------------- payments ---------------------------- */
 
-export function Payments() {
+// What each status means for a team checking its students' payments.
+function StatusGuide() {
+  return (
+    <section className="adm-card adm-guide">
+      <h2>What the status means</h2>
+      <dl className="adm-dl">
+        <dt><Status value="SUCCESS" /></dt><dd>Completed. SBI has confirmed the money was received. The student has paid.</dd>
+        <dt><Status value="PENDING" /></dt><dd>Payment clearance at the bank. SBI has the payment but has not confirmed it yet. The portal re-checks with SBI automatically; the student should not pay again.</dd>
+        <dt><Status value="INITIATED" /></dt><dd>Started. The student opened the SBI page but has not finished; closed automatically if never paid.</dd>
+        <dt><Status value="FAILED" /> <Status value="CANCELLED" /> <Status value="EXPIRED" /></dt><dd>Not paid. The student may pay again.</dd>
+      </dl>
+    </section>
+  );
+}
+
+export function Payments({ user }) {
+  const scope = user?.payment_scope;
   const [params, setParams] = useSearchParams();
   const filters = { from: params.get("from") || istDate(-29), to: params.get("to") || istDate(0), status: params.get("status") || "", category: params.get("category") || "", partner: params.get("partner") || "", q: params.get("q") || "", page: params.get("page") || "1" };
   const query = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
@@ -78,12 +97,16 @@ export function Payments() {
   const d = state.data;
   return (
     <>
-      <PageHead title="Payments" />
+      <PageHead title={scope ? `${scopeName(scope)} payments` : "Payments"}>
+        {scope && <a className="adm-btn" href={adminApi.paymentsCsvUrl({ from: filters.from, to: filters.to, status: "SUCCESS" })}>Download completed (CSV)</a>}
+        {scope && <a className="adm-btn adm-btn-quiet" href={adminApi.paymentsCsvUrl({ from: filters.from, to: filters.to, ...(filters.status ? { status: filters.status } : {}) })}>Download list (CSV)</a>}
+      </PageHead>
+      {scope && <StatusGuide />}
       <div className="adm-filters">
         <label>From<input type="date" value={filters.from} max={filters.to} onChange={e => update("from", e.target.value)} /></label>
         <label>To<input type="date" value={filters.to} min={filters.from} onChange={e => update("to", e.target.value)} /></label>
         <label>Status<select value={filters.status} onChange={e => update("status", e.target.value)}><option value="">All</option>{STATUSES.map(s => <option key={s} value={s}>{label(s)}</option>)}</select></label>
-        <label>Source<select value={filters.partner} onChange={e => update("partner", e.target.value)}><option value="">All</option><option value="NONE">This portal's forms</option><option value="EXAMS">EXAMS</option><option value="SPLSUPPLE">SPLSUPPLE</option><option value="CPDFCI">CPDFCI</option></select></label>
+        {!scope && <label>Source<select value={filters.partner} onChange={e => update("partner", e.target.value)}><option value="">All</option><option value="NONE">This portal's forms</option><option value="EXAMS">EXAMS</option><option value="SPLSUPPLE">SPLSUPPLE</option><option value="CPDFCI">CPDFCI</option></select></label>}
         <form onSubmit={e => { e.preventDefault(); update("q", q.trim()); }} className="adm-search">
           <label>Search<input value={q} onChange={e => setQ(e.target.value)} placeholder="Order no., ATRN, roll, name, application no." /></label>
           <button type="submit" className="adm-btn">Search</button>

@@ -53,8 +53,8 @@ exports.login = wrap(async (req, res) => {
   }
   await startSession(req, res, result.user);
   await audit(req, result.user.username, "login");
-  const { id, username, role, display_name } = result.user;
-  res.json({ user: { id, username, role, display_name } });
+  const { id, username, role, display_name, payment_scope } = result.user;
+  res.json({ user: { id, username, role, display_name, payment_scope: payment_scope || null } });
 });
 
 exports.logout = wrap(async (req, res) => {
@@ -111,7 +111,7 @@ exports.setupFinish = wrap(async (req, res) => {
   await startSession(req, res, user);                              // replaces the cookie with a full session
   await audit(req, user.username, "setup.completed");
   adminMail.setupCompleted(user, req.ip).catch(() => {}); // security notice; never blocks the sign-in
-  res.json({ user: { id: user.id, username: user.username, role: user.role, display_name: user.display_name } });
+  res.json({ user: { id: user.id, username: user.username, role: user.role, display_name: user.display_name, payment_scope: user.payment_scope || null } });
 });
 
 /* ---------------------------- overview ---------------------------- */
@@ -171,6 +171,7 @@ exports.payments = wrap(async (req, res) => {
   if (status) where.status = status;
   if (category) where.payment_category = category;
   if (partner) where.partner_id = partner === "NONE" ? null : partner;
+  if (req.admin.payment_scope) where.payment_category = req.admin.payment_scope; // team accounts: own category only
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
     where[Op.or] = [{ merchantTxnId: q }, { bankTxnId: q }, { student_roll: { [Op.like]: like } }, { partner_ref: { [Op.like]: like } }, { student_name: { [Op.like]: like } }];
@@ -187,11 +188,13 @@ exports.payment = wrap(async (req, res) => {
   const id = req.params.merchantTxnId;
   if (!/^JNTUGV[a-z0-9]{1,64}$/i.test(id)) return res.status(404).json({ error: "Order not found.", code: "ORDER_NOT_FOUND" });
   const p = await Payment.findOne({ where: { merchantTxnId: id }, raw: true });
-  if (!p) return res.status(404).json({ error: "Order not found.", code: "ORDER_NOT_FOUND" });
+  if (!p || (req.admin.payment_scope && p.payment_category !== req.admin.payment_scope)) {
+    return res.status(404).json({ error: "Order not found.", code: "ORDER_NOT_FOUND" });
+  }
   let bank = null;
   try { bank = p.gateway_response ? JSON.parse(p.gateway_response) : null; } catch { bank = null; }
   const { gateway_response, transaction_id, ...order } = p;
-  const full = req.admin.role === "admin";
+  const full = req.admin.role === "admin" && !req.admin.payment_scope;
   if (!full) Object.assign(order, { email: maskEmail(order.email), mobile: maskMobile(order.mobile) });
   await audit(req, req.admin.username, "payment.view", id);
   res.json({ order, bank });
@@ -237,6 +240,8 @@ exports.reportCsv = wrap(async (req, res) => {
   if (!r) return bad(res, "Invalid date range (at most 400 days).");
   const where = { createdAt: { [Op.between]: [r.start, r.end] } };
   if (STATUSES.includes(req.query.status)) where.status = req.query.status;
+  const scope = req.admin.payment_scope;
+  if (scope) where.payment_category = scope; // team accounts: own category only
   const rows = await Payment.findAll({ where, order: [["createdAt", "ASC"]], raw: true, limit: 50000,
     attributes: ["createdAt", "merchantTxnId", "bankTxnId", "status", "amount", "payment_mode", "payment_category", "payment_type", "course", "partner_id", "partner_ref", "student_roll", "student_name", "remarks"] });
   const cell = v => {
@@ -248,7 +253,8 @@ exports.reportCsv = wrap(async (req, res) => {
   const csv = [head, ...rows.map(p => Object.values(p))].map(line => line.map(cell).join(",")).join("\r\n");
   await audit(req, req.admin.username, "report.export", `${r.from}..${r.to} ${rows.length} rows`);
   res.set("Content-Type", "text/csv; charset=utf-8");
-  res.set("Content-Disposition", `attachment; filename="jntugv-payments-${r.from}-to-${r.to}.csv"`);
+  const name = scope ? `jntugv-${scope.toLowerCase().replace(/_/g, "-")}-payments` : "jntugv-payments";
+  res.set("Content-Disposition", `attachment; filename="${name}-${r.from}-to-${r.to}.csv"`);
   res.send("﻿" + csv);
 });
 

@@ -25,6 +25,8 @@ function paragraphs(lines) {
 }
 
 const ROLE_TEXT = { admin: "Administrator (full access)", viewer: "Viewer (look only)" };
+const SCOPE_TEXT = { SPECIAL_SUPPLEMENTARY: "Special supplementary examination", CERTIFICATE: "Degree certificate", PROGRAMME: "CPDFCI programme" };
+const scopeText = s => SCOPE_TEXT[s] || s.toLowerCase().replace(/_/g, " ");
 
 /**
  * Account created or reset: the admin's name, account details, the temporary password and the
@@ -39,7 +41,7 @@ function oneTimePassword(user, password, until, { reset = false, requestedBy } =
   const details = [
     ["Name", name],
     ["Username", user.username],
-    ["Role", ROLE_TEXT[user.role] || user.role],
+    ["Role", user.payment_scope ? `View only: ${scopeText(user.payment_scope)} payments` : ROLE_TEXT[user.role] || user.role],
     ["Requested by", requestedBy || "Software Development Cell, JNTU-GV"],
     ["Sign-in page", url],
     ["Temporary password valid until", istTime(until)],

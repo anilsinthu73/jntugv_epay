@@ -4,6 +4,8 @@
 // The username is a short name (registrar) or a University email (epay@jntugv.edu.in; then it is also the email).
 //   node scripts/admin-users.js list
 //   node scripts/admin-users.js create <username> --role admin|viewer --name "Full Name" [--email a@jntugv.edu.in] [--send] [--by "Requested by"]
+//   node scripts/admin-users.js create <username> --scope SPECIAL_SUPPLEMENTARY --name "Team" [--email ...] [--send]
+//     --scope makes a team account: view only, and it sees only that category's payments (list, detail, CSV).
 //   node scripts/admin-users.js reset <username> [--name "Full Name"] [--email a@jntugv.edu.in] [--send] [--by "Requested by"]
 //   --send mails the admin's name, account details, temporary password and the sign-in / OTP procedure.
 //   node scripts/admin-users.js disable <username> | enable <username> | unlock <username>
@@ -23,6 +25,8 @@ const { hashPassword } = require("../src/utils/adminCrypto");
 const { ensureAdminSchema } = require("../src/services/adminSchema");
 
 const ONE_TIME_HOURS = 72;
+// Payment categories a team account can be limited to (--scope).
+const SCOPES = ["SPECIAL_SUPPLEMENTARY", "CERTIFICATE", "PROGRAMME", "ADMISSION", "PHD_FEE", "PGCP_COURSE", "HOSTEL_FEE", "AFFILIATION", "OTHER_FEE"];
 
 const [command, usernameArg, ...rest] = process.argv.slice(2);
 const flag = name => { const i = rest.indexOf(`--${name}`); return i >= 0 ? rest[i + 1] : undefined; };
@@ -93,17 +97,20 @@ async function user(username) {
   switch (command) {
     case "list": {
       const rows = await db.AdminUser.findAll({ order: [["username", "ASC"]], raw: true });
-      for (const u of rows) console.log(`${u.username.padEnd(20)} ${u.role.padEnd(7)} ${u.active ? "active  " : "disabled"} ${u.setup_required ? "setup pending " : "set up        "} last sign-in: ${u.last_login_at ? new Date(u.last_login_at).toISOString() : "never"}${u.locked_until && new Date(u.locked_until) > new Date() ? "  LOCKED" : ""}`);
+      for (const u of rows) console.log(`${u.username.padEnd(20)} ${u.role.padEnd(7)} ${(u.payment_scope ? `only ${u.payment_scope}` : "all payments").padEnd(28)} ${u.active ? "active  " : "disabled"} ${u.setup_required ? "setup pending " : "set up        "} last sign-in: ${u.last_login_at ? new Date(u.last_login_at).toISOString() : "never"}${u.locked_until && new Date(u.locked_until) > new Date() ? "  LOCKED" : ""}`);
       if (!rows.length) console.log("No admin users yet. Create one with: create <username> --role admin");
       break;
     }
     case "create": {
       const role = flag("role") || "viewer";
       if (!["admin", "viewer"].includes(role)) fail("--role must be admin or viewer.");
+      const scope = flag("scope") ? String(flag("scope")).toUpperCase() : null;
+      if (scope && !SCOPES.includes(scope)) fail(`--scope must be one of: ${SCOPES.join(", ")}.`);
+      if (scope && role !== "viewer") fail("A --scope account is always view only; leave out --role admin.");
       if (await db.AdminUser.findOne({ where: { username } })) fail(`"${username}" already exists.`);
       const { password, until, fields } = oneTimeFields();
-      const u = await db.AdminUser.create({ username, role, display_name: flag("name") || null, email: flag("email") || (isEmail ? username : null), ...fields });
-      console.log(`Created ${role} "${username}".`);
+      const u = await db.AdminUser.create({ username, role, payment_scope: scope, display_name: flag("name") || null, email: flag("email") || (isEmail ? username : null), ...fields });
+      console.log(`Created ${role} "${username}"${scope ? `, limited to ${scope} payments` : ""}.`);
       await handOver(u, password, until);
       break;
     }

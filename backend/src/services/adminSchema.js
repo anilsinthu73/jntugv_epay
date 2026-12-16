@@ -6,6 +6,7 @@ const ADDITIONS = {
     setup_required: "TINYINT(1) NOT NULL DEFAULT 1",
     password_expires_at: "DATETIME NULL",
     totp_pending: "VARCHAR(255) NULL",
+    payment_scope: "VARCHAR(40) NULL",
   },
   admin_sessions: { scope: "ENUM('full','setup') NOT NULL DEFAULT 'full'" },
 };

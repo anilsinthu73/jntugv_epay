@@ -98,7 +98,7 @@ async function endSession(req, res) {
   res.clearCookie(COOKIE, cookieOptions);
 }
 
-/** Requires a valid session of `scope`; sets req.admin = { id, username, role, display_name }. */
+/** Requires a valid session of `scope`; sets req.admin = { id, username, role, display_name, payment_scope }. */
 const requireAdmin = (req, res, next) => requireSession("full", req, res, next);
 const requireSetup = (req, res, next) => requireSession("setup", req, res, next);
 
@@ -118,7 +118,7 @@ async function requireSession(scope, req, res, next) {
       res.clearCookie(COOKIE, cookieOptions);
       return res.status(401).json({ error: "Please sign in.", code: "ADMIN_SIGNIN" });
     }
-    const user = await db.AdminUser.findByPk(session.user_id, { attributes: ["id", "username", "role", "display_name", "active", "setup_required"], raw: true });
+    const user = await db.AdminUser.findByPk(session.user_id, { attributes: ["id", "username", "role", "display_name", "payment_scope", "active", "setup_required"], raw: true });
     if (!user || !user.active || (scope === "full" && user.setup_required)) {
       await session.destroy();
       return res.status(401).json({ error: "Please sign in.", code: "ADMIN_SIGNIN" });
@@ -136,7 +136,18 @@ async function requireSession(scope, req, res, next) {
 
 /** Only the "admin" role may change anything; "viewer" accounts can only look. */
 function requireRole(role) {
-  return (req, res, next) => (req.admin?.role === role ? next() : res.status(403).json({ error: "Your account can only view.", code: "ADMIN_READ_ONLY" }));
+  return (req, res, next) => (req.admin?.role === role && !req.admin.payment_scope ? next() : res.status(403).json({ error: "Your account can only view.", code: "ADMIN_READ_ONLY" }));
 }
 
-module.exports = { signIn, startSession, endSession, requireAdmin, requireSetup, requireRole, audit, COOKIE, IDLE_MS, MAX_MS, SETUP_MS };
+/**
+ * Team accounts (payment_scope set) may only read their own category's payments: the list, one payment and
+ * the CSV. Everything else in the panel answers 403, and they can never change anything.
+ */
+const SCOPED_ROUTES = [/^\/me$/, /^\/payments$/, /^\/payments\/[^/]+$/, /^\/payments\.csv$/];
+function limitScope(req, res, next) {
+  if (!req.admin?.payment_scope) return next();
+  if (req.method === "GET" && SCOPED_ROUTES.some(r => r.test(req.path))) return next();
+  return res.status(403).json({ error: "Your account can only view its own payments.", code: "ADMIN_SCOPE" });
+}
+
+module.exports = { limitScope, signIn, startSession, endSession, requireAdmin, requireSetup, requireRole, audit, COOKIE, IDLE_MS, MAX_MS, SETUP_MS };

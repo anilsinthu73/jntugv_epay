@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const admin = require("../controllers/adminController");
-const { requireAdmin, requireSetup, requireRole } = require("../middleware/adminAuth");
+const { requireAdmin, requireSetup, requireRole, limitScope } = require("../middleware/adminAuth");
 const { rateLimit } = require("../middleware/rateLimit");
 
 const loginLimit = rateLimit({ name: "admin_login", windowMs: 15 * 60 * 1000, max: 10 });
@@ -21,11 +21,15 @@ router.get("/setup", requireSetup, admin.setupStart);
 router.post("/setup", loginLimit, requireSetup, admin.setupFinish);
 router.post("/logout", admin.logout); // works for setup and full sessions
 router.use(requireAdmin);
+router.use(limitScope); // team accounts (payment_scope): their own payments only, read only
 const canChange = requireRole("admin");
+// CSV: admins (all payments) and team accounts (their own category; limitScope already checked).
+const canExport = (req, res, next) => (req.admin.payment_scope ? next() : canChange(req, res, next));
 
 router.get("/me", admin.me);
 router.get("/overview", admin.overview);
 router.get("/payments", admin.payments);
+router.get("/payments.csv", canExport, admin.reportCsv);
 router.get("/payments/:merchantTxnId", admin.payment);
 router.post("/payments/:merchantTxnId/verify", canChange, admin.verifyPayment);
 router.get("/reports", admin.reports);

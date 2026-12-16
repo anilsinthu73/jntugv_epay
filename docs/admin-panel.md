@@ -41,6 +41,17 @@ and authenticator stop working at once, all sessions end, and the person goes th
 |---|---|
 | `admin` | Everything: maintenance on/off, schedule and cancel maintenance, contacts, test mail, re-check a payment with SBI, CSV export, audit log, full email/mobile on a payment's page |
 | `viewer` | Look only: overview, payments (masked email/mobile), reports, API traffic, partners, maintenance status |
+| team account (`viewer` with `--scope`) | Look only, and only its own category's payments: the Payments page (list, search, one payment, CSV of completed or listed payments) with a guide to what each status means. Every other page and every change answers `403 ADMIN_SCOPE` |
+
+Team accounts let a section check its own students' payments, for example the Special Supplementary team:
+
+```bash
+node scripts/admin-users.js create splsupple.team@jntugv.edu.in --scope SPECIAL_SUPPLEMENTARY --name "Special Supplementary Team" --send --by "Examinations Head"
+```
+
+For them `SUCCESS` means completed (confirmed by SBI) and `PENDING` means the payment is in clearance at the
+bank (SBI has it but has not confirmed it; the portal keeps re-checking). Scopes: `SPECIAL_SUPPLEMENTARY`,
+`CERTIFICATE`, `PROGRAMME`, `ADMISSION`, `PHD_FEE`, `PGCP_COURSE`, `HOSTEL_FEE`, `AFFILIATION`, `OTHER_FEE`.
 
 Other commands: `reset` (also `reset-password`, `reset-2fa`), `disable`, `enable`, `unlock`, `sign-out`
 (ends all of a user's sessions). Disable accounts of staff who leave on the day they leave.

@@ -4,6 +4,9 @@ module.exports = (sequelize, DataTypes) => sequelize.define("AdminUser", {
   display_name: { type: DataTypes.STRING(120) },
   email: { type: DataTypes.STRING(160) },
   role: { type: DataTypes.ENUM("admin", "viewer"), allowNull: false, defaultValue: "viewer" },
+  // Set for a team account (e.g. SPECIAL_SUPPLEMENTARY): always view only, and it sees only that category's
+  // payments (list, detail, CSV). Null = the whole panel.
+  payment_scope: { type: DataTypes.STRING(40) },
   password_hash: { type: DataTypes.STRING(255), allowNull: false },  // scrypt$N$r$p$salt$hash
   // First sign-in (and after a reset): one-time password, then the user scans a QR code into an
   // authenticator app and sets their own password. Until then setup_required is true.

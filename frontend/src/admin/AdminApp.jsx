@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { adminApi, errorText } from "./adminApi";
-import { Overview, Payments, PaymentDetail, Reports, Traffic, Partners } from "./pages";
+import { Overview, Payments, PaymentDetail, Reports, Traffic, Partners, scopeName } from "./pages";
 import { Maintenance, Contacts, Audit } from "./maintenancePages";
 import "./admin.css";
 
@@ -42,24 +42,34 @@ export default function AdminApp() {
   if (!user) return <SignIn onSignedIn={setUser} onSetup={setSetup} />;
 
   const signOut = () => adminApi.logout().finally(() => setUser(null));
+  // Team accounts (e.g. the Special Supplementary team) see only their own payments, read only.
+  const scoped = Boolean(user.payment_scope);
+  const nav = scoped ? NAV.filter(([path]) => path === "payments") : NAV.filter(([, , role]) => !role || role === user.role);
   return (
     <div className="adm-shell">
       <header className="adm-top">
         <button type="button" className="adm-menu-btn" aria-expanded={menu} onClick={() => setMenu(m => !m)}>Menu</button>
         <strong>JntugvEpay · Admin</strong>
-        <span className="adm-user">{user.display_name || user.username} <small>({user.role === "admin" ? "admin" : "view only"})</small>
+        <span className="adm-user">{user.display_name || user.username} <small>({scoped ? `view only · ${scopeName(user.payment_scope)}` : user.role === "admin" ? "admin" : "view only"})</small>
           <button type="button" className="adm-btn adm-btn-quiet" onClick={signOut}>Sign out</button></span>
       </header>
       <nav className={`adm-nav${menu ? " open" : ""}`} aria-label="Admin sections" onClick={() => setMenu(false)}>
-        {NAV.filter(([, , role]) => !role || role === user.role).map(([path, label]) => (
+        {nav.map(([path, label]) => (
           <NavLink key={path} to={`/admin/${path}`} end={!path}>{label}</NavLink>
         ))}
         <a href="/" className="adm-nav-foot">Open the public portal ↗</a>
       </nav>
       <main className="adm-main">
+        {scoped ? (
+          <Routes>
+            <Route path="payments" element={<Payments user={user} />} />
+            <Route path="payments/:id" element={<PaymentDetail user={user} />} />
+            <Route path="*" element={<Navigate to="/admin/payments" replace />} />
+          </Routes>
+        ) : (
         <Routes>
           <Route index element={<Overview />} />
-          <Route path="payments" element={<Payments />} />
+          <Route path="payments" element={<Payments user={user} />} />
           <Route path="payments/:id" element={<PaymentDetail user={user} />} />
           <Route path="reports" element={<Reports user={user} />} />
           <Route path="traffic" element={<Traffic />} />
@@ -69,6 +79,7 @@ export default function AdminApp() {
           {user.role === "admin" && <Route path="audit" element={<Audit />} />}
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
+        )}
       </main>
     </div>
   );
