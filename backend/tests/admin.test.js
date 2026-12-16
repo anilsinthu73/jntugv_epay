@@ -178,7 +178,7 @@ describe("sign-in", () => {
 });
 
 describe("team accounts limited to one payment category", () => {
-  const SPL = { merchantTxnId: "JNTUGVspl1", payment_category: "SPECIAL_SUPPLEMENTARY", status: "PENDING", email: "student@example.org", mobile: "9876543210", gateway_response: null };
+  const SPL = { merchantTxnId: "JNTUGVspl1", payment_category: "SPECIAL_SUPPLEMENTARY", status: "SUCCESS", email: "student@example.org", mobile: "9876543210", gateway_response: JSON.stringify({ statusDescription: "Payment In Clearing" }) };
   const OTHER = { ...SPL, merchantTxnId: "JNTUGVadm1", payment_category: "ADMISSION" };
   async function teamSession() {
     Object.assign(user, { role: "viewer", payment_scope: "SPECIAL_SUPPLEMENTARY" });
@@ -200,6 +200,8 @@ describe("team accounts limited to one payment category", () => {
     expect(res.status).toBe(200);
     expect(db.Payment.findAndCountAll.mock.calls[0][0].where.payment_category).toBe("SPECIAL_SUPPLEMENTARY");
     expect(res.body.rows[0].mobile).toBe("••••••3210");
+    expect(res.body.rows[0].bank_stage).toBe("Payment In Clearing");
+    expect(res.body.rows[0].gateway_response).toBeUndefined();
   });
 
   test("a payment of another category is not found; its own is shown masked", async () => {
@@ -214,9 +216,14 @@ describe("team accounts limited to one payment category", () => {
 
   test("the CSV is limited to its own category", async () => {
     const cookie = await teamSession();
-    db.Payment.findAll.mockResolvedValue([]);
+    db.Payment.findAll.mockResolvedValue([{ createdAt: new Date("2026-12-16T05:00:00Z"), merchantTxnId: "JNTUGVspl1", bankTxnId: "A1", status: "SUCCESS", amount: "100.00",
+      payment_mode: "UPI", payment_category: "SPECIAL_SUPPLEMENTARY", payment_type: "x", course: null, partner_id: "SPLSUPPLE", partner_ref: "R1",
+      student_roll: "21X", student_name: "N", remarks: null, gateway_response: JSON.stringify({ statusDescription: "Transaction Settled" }) }]);
     const res = await request(app).get("/api/admin/payments.csv?status=SUCCESS").set("Cookie", cookie);
     expect(res.status).toBe(200);
+    const [head, row] = res.text.replace(/^\uFEFF/, "").split("\r\n");
+    expect(head.split(",").slice(3, 6)).toEqual(["Status", "SBI stage", "Amount"]);
+    expect(row.split(",").slice(3, 6)).toEqual(["SUCCESS", "Transaction Settled", "100.00"]);
     expect(db.Payment.findAll.mock.calls[0][0].where).toMatchObject({ payment_category: "SPECIAL_SUPPLEMENTARY", status: "SUCCESS" });
     expect(res.headers["content-disposition"]).toMatch(/jntugv-special-supplementary-payments-/);
   });

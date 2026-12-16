@@ -77,8 +77,13 @@ function StatusGuide() {
     <section className="adm-card adm-guide">
       <h2>What the status means</h2>
       <dl className="adm-dl">
-        <dt><Status value="SUCCESS" /></dt><dd>Completed. SBI has confirmed the money was received. The student has paid.</dd>
-        <dt><Status value="PENDING" /></dt><dd>Payment clearance at the bank. SBI has the payment but has not confirmed it yet. The portal re-checks with SBI automatically; the student should not pay again.</dd>
+        <dt><Status value="SUCCESS" /></dt><dd>Paid. SBI has confirmed the payment; the student has paid. SBI's stage is shown under it, and every stage is a successful payment:
+          <em> Payment In Clearing</em> (successful, settlement to the University account under way),
+          <em> Transaction Hold</em> (successful, held by SBI's risk checks),
+          <em> Payment Sighted</em> (in SBI's reconciliation, the day after payment),
+          <em> Transaction Settled</em> (settled to the University account),
+          <em> Transaction Paid Out</em> (paid out).</dd>
+        <dt><Status value="PENDING" /></dt><dd>Awaiting SBI's final result. The portal re-checks with SBI automatically; the student should not pay again.</dd>
         <dt><Status value="INITIATED" /></dt><dd>Started. The student opened the SBI page but has not finished; closed automatically if never paid.</dd>
         <dt><Status value="FAILED" /> <Status value="CANCELLED" /> <Status value="EXPIRED" /></dt><dd>Not paid. The student may pay again.</dd>
       </dl>
@@ -125,7 +130,7 @@ export function Payments({ user }) {
                 <td>{label(r.payment_category)}<br /><small className="adm-muted">{label(r.payment_type)}</small></td>
                 <td>{r.partner_id || "Portal"}{r.partner_ref && <><br /><small className="adm-muted">{r.partner_ref}</small></>}</td>
                 <td className="num">{inr(r.amount)}</td>
-                <td><Status value={r.status} /></td>
+                <td><Status value={r.status} />{r.bank_stage && <><br /><small className="adm-muted">{r.bank_stage}</small></>}</td>
                 <td className="adm-mono">{r.bankTxnId || "—"}</td>
               </tr>
             ))}</tbody>

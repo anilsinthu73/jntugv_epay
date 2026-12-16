@@ -27,6 +27,9 @@ const wrap = fn => (req, res) => fn(req, res).catch(err => {
 });
 
 const maskEmail = e => (e && e.includes("@") ? e.replace(/^(.)(.*)(@.*)$/, (m, a, b, c) => a + "•".repeat(Math.min(b.length, 6)) + c) : e || null);
+// SBI's stage of a payment (status description from the double verification), e.g. "Payment In Clearing",
+// "Transaction Settled". For SUCCESS these are all successful payments at different settlement stages.
+const bankStage = raw => { try { return JSON.parse(raw || "null")?.statusDescription || null; } catch { return null; } };
 const maskMobile = m => (m && m.length >= 4 ? "••••••" + m.slice(-4) : m || null);
 
 // "YYYY-MM-DD" (India time) to a UTC range; defaults to the last 30 days.
@@ -178,10 +181,10 @@ exports.payments = wrap(async (req, res) => {
   }
   const { rows, count } = await Payment.findAndCountAll({
     where, order: [["createdAt", "DESC"]], limit: size, offset: (page - 1) * size, raw: true,
-    attributes: ["merchantTxnId", "payment_category", "payment_type", "partner_id", "partner_ref", "student_roll", "student_name", "email", "mobile", "amount", "status", "bankTxnId", "payment_mode", "createdAt", "updatedAt"],
+    attributes: ["merchantTxnId", "payment_category", "payment_type", "partner_id", "partner_ref", "student_roll", "student_name", "email", "mobile", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "createdAt", "updatedAt"],
   });
   res.json({ total: count, page, size, from: r.from, to: r.to,
-    rows: rows.map(p => ({ ...p, email: maskEmail(p.email), mobile: maskMobile(p.mobile) })) });
+    rows: rows.map(({ gateway_response, ...p }) => ({ ...p, bank_stage: bankStage(gateway_response), email: maskEmail(p.email), mobile: maskMobile(p.mobile) })) });
 });
 
 exports.payment = wrap(async (req, res) => {
@@ -243,14 +246,15 @@ exports.reportCsv = wrap(async (req, res) => {
   const scope = req.admin.payment_scope;
   if (scope) where.payment_category = scope; // team accounts: own category only
   const rows = await Payment.findAll({ where, order: [["createdAt", "ASC"]], raw: true, limit: 50000,
-    attributes: ["createdAt", "merchantTxnId", "bankTxnId", "status", "amount", "payment_mode", "payment_category", "payment_type", "course", "partner_id", "partner_ref", "student_roll", "student_name", "remarks"] });
+    attributes: ["createdAt", "merchantTxnId", "bankTxnId", "status", "amount", "payment_mode", "payment_category", "payment_type", "course", "partner_id", "partner_ref", "student_roll", "student_name", "remarks", "gateway_response"] });
   const cell = v => {
     let s = v instanceof Date ? new Date(v.getTime() + 5.5 * 3600000).toISOString().replace("T", " ").slice(0, 19) : String(v ?? "");
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // no spreadsheet formulas
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = ["Date (IST)", "Order no.", "ATRN", "Status", "Amount", "Pay mode", "Category", "Type", "Course", "Partner", "Partner ref", "Roll / application no.", "Name", "Remarks"];
-  const csv = [head, ...rows.map(p => Object.values(p))].map(line => line.map(cell).join(",")).join("\r\n");
+  const head = ["Date (IST)", "Order no.", "ATRN", "Status", "SBI stage", "Amount", "Pay mode", "Category", "Type", "Course", "Partner", "Partner ref", "Roll / application no.", "Name", "Remarks"];
+  const line = ({ gateway_response, ...p }) => { const v = Object.values(p); v.splice(4, 0, bankStage(gateway_response)); return v; };
+  const csv = [head, ...rows.map(line)].map(line => line.map(cell).join(",")).join("\r\n");
   await audit(req, req.admin.username, "report.export", `${r.from}..${r.to} ${rows.length} rows`);
   res.set("Content-Type", "text/csv; charset=utf-8");
   const name = scope ? `jntugv-${scope.toLowerCase().replace(/_/g, "-")}-payments` : "jntugv-payments";

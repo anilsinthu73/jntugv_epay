@@ -15,6 +15,18 @@ Applies to every payment on pay.jntugv.edu.in: this portal's own forms and order
 | `EXPIRED` | Started but never paid: the student went back, closed the tab or left, and SBI has no record of the order | Closed* |
 | `REFUNDED` | Refunded by SBI | Yes |
 
+SBI stages of a successful payment (confirmed by SBI ePay, Dec 2026). SBI returns status `SUCCESS` with one of these
+descriptions; all are successful payments and the portal stores them as `SUCCESS`. The description is kept with the
+order and shown in the admin panel and the CSV as "SBI stage".
+
+| SBI status description | Meaning |
+|---|---|
+| Payment In Clearing | Successful; comes right after payment success, settlement under way |
+| Transaction Hold | Successful; held because of high risk specified by RFC |
+| Payment Sighted | Successful; reconciliation files received from the gateway the day after the transaction |
+| Transaction Settled | Successful; settled |
+| Transaction Paid Out | Successful; paid out |
+
 \* A closed order is never charged again from its link. If SBI later reports it as paid (`SUCCESS`) or refunded,
 that status is applied, so money can never go unrecorded. No other change reopens it.
 

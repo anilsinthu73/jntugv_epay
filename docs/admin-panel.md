@@ -49,8 +49,10 @@ Team accounts let a section check its own students' payments, for example the Sp
 node scripts/admin-users.js create splsupple.team@jntugv.edu.in --scope SPECIAL_SUPPLEMENTARY --name "Special Supplementary Team" --send --by "Examinations Head"
 ```
 
-For them `SUCCESS` means completed (confirmed by SBI) and `PENDING` means the payment is in clearance at the
-bank (SBI has it but has not confirmed it; the portal keeps re-checking). Scopes: `SPECIAL_SUPPLEMENTARY`,
+For them `SUCCESS` means paid (confirmed by SBI) and `PENDING` means SBI has not given a final result yet (the
+portal keeps re-checking). SBI's stage is shown under each status and in the CSV ("SBI stage"). SBI confirmed that
+these stages all have status SUCCESS and are successful payments: Payment In Clearing, Transaction Hold (high-risk
+hold), Payment Sighted (reconciliation file received the next day), Transaction Settled, Transaction Paid Out. Scopes: `SPECIAL_SUPPLEMENTARY`,
 `CERTIFICATE`, `PROGRAMME`, `ADMISSION`, `PHD_FEE`, `PGCP_COURSE`, `HOSTEL_FEE`, `AFFILIATION`, `OTHER_FEE`.
 
 Other commands: `reset` (also `reset-password`, `reset-2fa`), `disable`, `enable`, `unlock`, `sign-out`
