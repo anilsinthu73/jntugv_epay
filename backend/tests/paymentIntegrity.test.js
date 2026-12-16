@@ -186,7 +186,7 @@ test("SBI status query sends the documented queryRequest and parses the reply pa
     expect(Object.fromEntries(init.body)).toEqual({ queryRequest: `|1000356|${id}|300.00`, aggregatorId: "SBIEPAY", merchantId: "1000356" });
     expect(row).toMatchObject({ orderRefNumber: id, orderAmount: "300", currency: "INR", merchantId: "1000356", orderStatus: "SUCCESS", bankReference: "4560849246012", payMode: "NB" });
     expect(row.details).toEqual({
-      source: "SBI_STATUS_QUERY", sbiReference: "4560849246012", statusDescription: "Payment Successful", payMode: "NB",
+      source: "SBI_STATUS_QUERY", sbiReference: "4560849246012", bankStatus: "SUCCESS", statusDescription: "Payment Successful", payMode: "NB",
       bankCode: "SBIT", bankReferenceNumber: "198949", transactionDate: "2026-06-19 10:58:35", cin: "10003562026061908848",
       serviceCharge: "8.50", gst: "1.53", totalCharges: "10.03",
     });

@@ -58,6 +58,8 @@ A background job in the payment server, one run at a time:
 | `PAYMENT_SWEEP_BATCH` | 25 | Orders checked with SBI per run, oldest first, 1 second apart |
 | `PAYMENT_OPEN_MINUTES` | 30 | An `INITIATED` order is checked only after this (never under 20; the link lasts 15) |
 | `PAYMENT_PENDING_RECHECK_DAYS` | 7 | `PENDING` orders are re-checked with SBI until this age |
+| `PAYMENT_CLEARANCE_DAYS` | 10 | Paid orders not yet settled are followed with SBI until this age; `off` stops it |
+| `PAYMENT_CLEARANCE_RECHECK_HOURS` | 24 | How often one paid, unsettled order is re-checked |
 | `ABANDONED_ORDER_RETENTION_DAYS` | not set | Deletion of abandoned orders (section 4); not set = keep |
 
 Each run:
@@ -65,7 +67,15 @@ Each run:
 1. `INITIATED` orders past the window are checked with SBI: SBI's status is applied; **"No Records Found" → `EXPIRED`**.
 2. `PENDING` orders are re-checked with SBI. Older than the re-check period, they are counted in the log as
    needing manual reconciliation with SBI; they are never closed automatically.
-3. If SBI cannot be reached, the order is left as it is and tried again an hour later.
+3. `SUCCESS` orders that SBI has not settled yet (Payment Successful, Payment In Clearing, Transaction Hold,
+   Payment Sighted) are re-checked once a day until settled (Transaction Settled or Paid Out) or 10 days old.
+   The status stays `SUCCESS`; only the stored SBI stage changes, and the admin panel shows it.
+4. If SBI cannot be reached, the order is left as it is and tried again an hour later.
+
+SBI status words: `SUCCESS` (also `PAID`) → `SUCCESS`; `FAIL` → `FAILED`; `ABORT` → `CANCELLED`; `PENDING` →
+`PENDING`; `REFUNDED` → `REFUNDED`; "No Records Found" → `EXPIRED` for an unpaid order. Any other word is kept as
+`PENDING` (never treated as paid) and logged as `payment.bank_status.unrecognised`; a new `SUCCESS` description is
+logged as `payment.bank_stage.unrecognised`. Mapping: `backend/src/utils/sbiStatus.js`.
 
 At the defaults this is at most 300 SBI status queries an hour, one database query per run, and one summary log
 line (`payment.sweep.completed`) only when something was checked. The `(status, createdAt)` index keeps the

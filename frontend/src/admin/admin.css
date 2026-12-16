@@ -60,6 +60,8 @@
 .adm-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .adm-guide { margin-bottom: 1rem; }
 .adm-guide h2 { margin-top: 0; }
+.adm-stages { margin: .4rem 0 0; padding-left: 1.1rem; }
+.adm-stages li { margin: .25rem 0; }
 .adm-btn { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid var(--navy-800); background: var(--navy-800); color: #fff; border-radius: var(--radius-sm); padding: .5rem .95rem; font-size: .9rem; font-weight: 600; cursor: pointer; text-decoration: none; }
 .adm-btn:hover { background: var(--navy-700); }
 .adm-btn:disabled { opacity: .55; cursor: not-allowed; }

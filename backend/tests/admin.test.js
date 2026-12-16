@@ -201,6 +201,7 @@ describe("team accounts limited to one payment category", () => {
     expect(db.Payment.findAndCountAll.mock.calls[0][0].where.payment_category).toBe("SPECIAL_SUPPLEMENTARY");
     expect(res.body.rows[0].mobile).toBe("••••••3210");
     expect(res.body.rows[0].bank_stage).toBe("Payment In Clearing");
+    expect(res.body.rows[0].clearance).toMatchObject({ key: "CLEARING", label: "In clearing", done: false });
     expect(res.body.rows[0].gateway_response).toBeUndefined();
   });
 
@@ -212,6 +213,20 @@ describe("team accounts limited to one payment category", () => {
     const own = await request(app).get("/api/admin/payments/JNTUGVspl1").set("Cookie", cookie);
     expect(own.status).toBe(200);
     expect(own.body.order.email).not.toBe(SPL.email);
+  });
+
+  test("payments can be filtered by clearance stage; only paid orders have one", async () => {
+    const cookie = await teamSession();
+    db.Payment.findAndCountAll.mockResolvedValue({ rows: [], count: 0 });
+    expect((await request(app).get("/api/admin/payments?stage=UNSETTLED&status=PENDING").set("Cookie", cookie)).status).toBe(200);
+    const where = db.Payment.findAndCountAll.mock.calls[0][0].where;
+    expect(where.status).toBe("SUCCESS");
+    const sql = Object.getOwnPropertySymbols(where).map(s => where[s])[0][0].val;
+    expect(sql).toMatch(/NOT IN \('Transaction Settled', 'Transaction Paid Out'\)/);
+    expect((await request(app).get("/api/admin/payments?stage=HOLD").set("Cookie", cookie)).status).toBe(200);
+    const hold = db.Payment.findAndCountAll.mock.calls[1][0].where;
+    expect(Object.getOwnPropertySymbols(hold).map(s => hold[s])[0][0].val).toMatch(/= 'Transaction Hold'$/);
+    expect((await request(app).get("/api/admin/payments?stage=DROP%20TABLE").set("Cookie", cookie)).status).toBe(400);
   });
 
   test("the CSV is limited to its own category", async () => {

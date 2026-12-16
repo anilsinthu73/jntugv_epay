@@ -8,12 +8,16 @@
 //      SBI unreachable   -> left as it is and tried again on a later run.
 //   2. PENDING orders are re-checked with SBI until PENDING_DAYS old; after that they are logged
 //      for manual reconciliation with SBI (never closed automatically).
-//   3. Optional: CANCELLED / EXPIRED orders that never reached SBI are deleted after
+//   3. SUCCESS orders not yet settled (SBI stage Payment Successful / In Clearing / Hold / Sighted) are re-checked
+//      once every CLEARANCE_RECHECK_HOURS until CLEARANCE_DAYS old, so the admin panel shows when SBI has
+//      settled them (Transaction Settled / Paid Out). The payment stays SUCCESS throughout.
+//   4. Optional: CANCELLED / EXPIRED orders that never reached SBI are deleted after
 //      ABANDONED_ORDER_RETENTION_DAYS (unset = keep for ever). Paid, failed, pending and refunded
 //      orders are never deleted.
-const { Op } = require("sequelize");
+const { Op, literal } = require("sequelize");
 const db = require("../models");
 const paymentService = require("./paymentService");
+const { SETTLED_DESCRIPTIONS } = require("../utils/sbiStatus");
 const logger = require("../utils/logger");
 
 const Payment = db.Payment;
@@ -24,6 +28,9 @@ const settings = (env = process.env) => ({
   batch: positive(env.PAYMENT_SWEEP_BATCH, 25),
   openMinutes: Math.max(positive(env.PAYMENT_OPEN_MINUTES, 30), 20), // never before the 15-minute link expires
   pendingDays: positive(env.PAYMENT_PENDING_RECHECK_DAYS, 7),
+  // PAYMENT_CLEARANCE_DAYS=off stops following paid orders to settlement.
+  clearanceDays: env.PAYMENT_CLEARANCE_DAYS === "off" ? 0 : positive(env.PAYMENT_CLEARANCE_DAYS, 10),
+  clearanceHours: positive(env.PAYMENT_CLEARANCE_RECHECK_HOURS, 24),
   retentionDays: env.ABANDONED_ORDER_RETENTION_DAYS ? Math.max(positive(env.ABANDONED_ORDER_RETENTION_DAYS, 0), 30) : null,
   pauseMs: env.PAYMENT_SWEEP_PAUSE_MS === undefined ? 1000 : Number(env.PAYMENT_SWEEP_PAUSE_MS),
   retryMinutes: 60,
@@ -39,7 +46,7 @@ const lastTried = new Map(); // merchantTxnId -> time of the last failed SBI che
 
 async function runOnce({ now = Date.now(), env = process.env } = {}) {
   const cfg = settings(env);
-  const counts = { checked: 0, expired: 0, updated: 0, errors: 0, purged: 0, stalePending: 0 };
+  const counts = { checked: 0, expired: 0, updated: 0, errors: 0, purged: 0, stalePending: 0, clearance: 0 };
   for (const [id, at] of lastTried) if (now - at > cfg.retryMinutes * 60000) lastTried.delete(id);
 
   const openBefore = new Date(now - cfg.openMinutes * 60000);
@@ -58,12 +65,37 @@ async function runOnce({ now = Date.now(), env = process.env } = {}) {
     raw: true,
   });
 
+  // Paid but not settled yet: follow SBI's clearance stage (one check per order every clearanceHours).
+  if (cfg.clearanceDays) {
+    const stage = "CASE WHEN JSON_VALID(gateway_response) THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(gateway_response, '$.statusDescription')), '') ELSE '' END";
+    // Fixed descriptions from utils/sbiStatus.js (letters and spaces only), so they can be quoted directly.
+    const settled = SETTLED_DESCRIPTIONS.filter(d => /^[A-Za-z ]+$/.test(d)).map(d => `'${d}'`).join(", ");
+    const unsettled = await Payment.findAll({
+      where: {
+        status: "SUCCESS",
+        createdAt: { [Op.gte]: new Date(now - cfg.clearanceDays * 86400000) },
+        updatedAt: { [Op.lt]: new Date(now - cfg.clearanceHours * 3600000) },
+        [Op.and]: [literal(`(${stage}) NOT IN (${settled})`)],
+        ...(lastTried.size ? { merchantTxnId: { [Op.notIn]: [...lastTried.keys()] } } : {}),
+      },
+      attributes: ["merchantTxnId", "status"],
+      order: [["updatedAt", "ASC"]],
+      limit: cfg.batch,
+      raw: true,
+    });
+    for (const order of unsettled || []) candidates.push({ ...order, clearance: true });
+  }
+
   for (const order of candidates) {
     if (counts.checked && cfg.pauseMs > 0) await sleep(cfg.pauseMs); // be gentle with SBI
     counts.checked++;
     try {
       const result = await paymentService.verifyTransactionWithBank(order.merchantTxnId);
-      if (result?.bankRecord === false && order.status === "INITIATED") {
+      if (order.clearance) {
+        counts.clearance++;
+        if (result && result.status !== order.status) counts.updated++; // e.g. REFUNDED
+        if (!result || result.bankRecord === false) lastTried.set(order.merchantTxnId, now);
+      } else if (result?.bankRecord === false && order.status === "INITIATED") {
         const [changed] = await Payment.update({ status: "EXPIRED" },
           { where: { merchantTxnId: order.merchantTxnId, status: "INITIATED" } });
         counts.expired += changed;

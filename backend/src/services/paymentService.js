@@ -11,22 +11,10 @@ const { PROGRAMME_FEES } = require("../validators/paymentValidator");
 const aes = new SBIChecksum();
 
 
-const successStatuses = new Set(["SUCCESS", "PAID"]);
-const failedStatuses = new Set(["FAIL", "FAILED"]);
-// The payer pressed cancel / went back on the SBI page.
-const cancelledStatuses = new Set(["ABORT", "ABORTED", "CANCEL", "CANCELLED", "CANCELED"]);
+// SBI status words and descriptions (incl. the clearance stages of a SUCCESS payment): utils/sbiStatus.js.
+const { mapBankStatus, isKnownStatus, clearanceOf, STATUS_MAP } = require("../utils/sbiStatus");
 // Orders that are closed without money: only a later SUCCESS or REFUNDED from SBI changes them.
 const CLOSED_STATUSES = ["FAILED", "CANCELLED", "EXPIRED"];
-
-function mapBankStatus(status) {
-  const normalized = String(status || "").toUpperCase();
-  if (successStatuses.has(normalized)) return "SUCCESS";
-  if (failedStatuses.has(normalized)) return "FAILED";
-  if (cancelledStatuses.has(normalized)) return "CANCELLED";
-  if (normalized === "PENDING") return "PENDING";
-  if (normalized === "REFUNDED") return "REFUNDED";
-  return "PENDING";
-}
 
 function parseFeeGst(totalFeeGst) {
   const [serviceChargeRaw, gstRaw] = String(totalFeeGst || "").split("^");
@@ -57,14 +45,16 @@ function deriveSbiReturnUrl(returnUrl, outcome) {
 
 function parseSbiBrowserResponse(decrypted) {
   const parts = String(decrypted || "").split("|");
-  const statusCandidates = ["SUCCESS", "PAID", "FAIL", "FAILED", "PENDING", "ABORT", "ABORTED", "CANCEL", "CANCELLED", "CANCELED", "REFUNDED"];
+  const statusCandidates = Object.keys(STATUS_MAP);
   const statusIndex = parts.findIndex((part) => statusCandidates.includes(String(part || "").toUpperCase()));
 
+  // Recognised by position, not by the status word, so a status SBI adds later is still read (and kept PENDING)
+  // instead of the whole reply being rejected.
   if (
     parts.length >= 16 &&
-    statusIndex === 2 &&
     parts[4] === "INR" &&
-    /^JNTUGV[a-z0-9]{1,64}$/i.test(parts[6] || "")
+    /^JNTUGV[a-z0-9]{1,64}$/i.test(parts[6] || "") &&
+    !/^JNTUGV/i.test(parts[0] || "")
   ) {
     return {
       format: "DOUBLE_VERIFICATION",
@@ -542,6 +532,7 @@ exports.queryBankStatus = async (merchantTxnId, amount) => {
     details: {
       source: "SBI_STATUS_QUERY",
       sbiReference: clean(packet.atrn),
+      bankStatus: clean(packet.status),
       statusDescription: clean(packet.statusDescription),
       payMode: clean(packet.payMode),
       bankCode: clean(packet.bankCode),
@@ -575,6 +566,12 @@ exports.verifyTransactionWithBank = async merchantTxnId => {
     throw new Error("Bank inquiry did not confirm the original order");
   }
   const status = mapBankStatus(row.orderStatus);
+  const description = row.details?.statusDescription || null;
+  if (!isKnownStatus(row.orderStatus)) {
+    logger.warn("payment.bank_status.unrecognised", { bankStatus: String(row.orderStatus ?? "").slice(0, 40), description });
+  } else if (clearanceOf(status, description)?.key === "OTHER") {
+    logger.warn("payment.bank_stage.unrecognised", { description });
+  }
   const terminal = txn.status === "REFUNDED" ||
     (txn.status === "SUCCESS" && status !== "REFUNDED") ||
     (CLOSED_STATUSES.includes(txn.status) && !["SUCCESS", "REFUNDED"].includes(status));
@@ -587,9 +584,14 @@ exports.verifyTransactionWithBank = async merchantTxnId => {
     const [changed] = await Payment.update({ status, ...bankDetails },
       { where: { merchantTxnId, status: txn.status } });
     if (!changed) throw new Error("Concurrent verification; retry inquiry");
-  } else if (row.details && status === txn.status && !txn.payment_mode) {
-    // Same status, but the order has no bank details yet (e.g. verified before they were recorded).
+  } else if (row.details && status === txn.status) {
+    // Same status: refresh SBI's details, so a paid order's clearance stage moves on
+    // (Payment In Clearing -> Payment Sighted -> Transaction Settled -> Transaction Paid Out).
+    const before = await Payment.findOne({ where: { merchantTxnId }, attributes: ["gateway_response"], raw: true });
+    let previous = null;
+    try { previous = JSON.parse(before?.gateway_response || "null")?.statusDescription || null; } catch { previous = null; }
     await Payment.update(bankDetails, { where: { merchantTxnId, status: txn.status } });
+    if (previous !== description) logger.info("payment.clearance.changed", { status, from: previous, to: description });
   }
   const payment = await exports.getStatus(merchantTxnId);
   logger.info("payment.bank_verification.completed", { status: payment?.status });

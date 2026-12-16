@@ -11,6 +11,17 @@ const label = s => String(s || "—").replaceAll("_", " ").toLowerCase().replace
 const SCOPE_NAMES = { SPECIAL_SUPPLEMENTARY: "Special supplementary", CERTIFICATE: "Degree certificate", PROGRAMME: "CPDFCI programme" };
 export const scopeName = s => SCOPE_NAMES[s] || label(s);
 
+// SBI clearance stages of a paid (SUCCESS) payment; the backend sends { key, label, tone, note } per payment.
+const STAGES = [
+  ["SUCCESSFUL", "Payment successful", "info", "SBI confirmed the payment; clearing has not started yet."],
+  ["CLEARING", "In clearing", "info", "Comes right after payment success; settlement to the University account is under way."],
+  ["HOLD", "On hold (risk check)", "warn", "SBI is holding it because of a high-risk check (RFC); settlement waits until SBI releases it."],
+  ["SIGHTED", "Sighted in reconciliation", "info", "SBI received the gateway's reconciliation file, the day after the transaction."],
+  ["SETTLED", "Settled", "good", "Settled."],
+  ["PAID_OUT", "Paid out", "good", "Paid out to the University account."],
+];
+export const Clearance = ({ c }) => c ? <span className={`adm-pill ${c.tone || "muted"}`} title={c.note}>{c.label}</span> : null;
+
 export const Status = ({ value }) => <span className={`adm-pill ${STATUS_TONE[value] || "muted"}`}>{label(value)}</span>;
 export const Loading = ({ state }) => state.error ? <p className="adm-error" role="alert">{state.error} <button type="button" className="adm-link" onClick={state.reload}>Retry</button></p> : <p className="adm-muted">Loading…</p>;
 export const PageHead = ({ title, children }) => <div className="adm-head"><h1>{title}</h1><div className="adm-head-actions">{children}</div></div>;
@@ -36,12 +47,14 @@ export function Overview() {
         <div className="adm-banner bad" role="status"><strong>Payments are paused.</strong> {m.active ? `${m.message} (${m.source === "manual" ? `switched on by ${m.by || "an admin"}` : `scheduled until ${when(m.until)}`})` : "PAYMENTS_ENABLED is off in backend/.env."} <Link to="/admin/maintenance">Maintenance</Link></div>
       )}
       {!m.active && m.next && <div className="adm-banner warn" role="status">Next maintenance: <strong>{m.next.title}</strong>, {when(m.next.starts_at)} to {when(m.next.ends_at)}.</div>}
+      {d.clearance?.hold > 0 && <div className="adm-banner warn" role="status"><strong>{num(d.clearance.hold)} paid {d.clearance.hold === 1 ? "payment is" : "payments are"} on hold at SBI</strong> (high-risk check). They are successful but not settled until SBI releases them. <Link to="/admin/payments?stage=HOLD">See them</Link></div>}
       <div className="adm-tiles">
         <Tile label="Paid today (24 h)" value={inr(paid("day").amount)} note={`${num(paid("day").count)} payments`} />
         <Tile label="Paid, last 7 days" value={inr(paid("week").amount)} note={`${num(paid("week").count)} payments`} />
         <Tile label="Paid, last 30 days" value={inr(paid("month").amount)} note={`${num(paid("month").count)} payments · ${num(unpaid("month"))} not completed`} />
         <Tile label="Open payments" value={num(p.open)} note="started or awaiting SBI" />
         <Tile label="API requests (24 h)" value={num(d.traffic.hits)} note={`${num(d.traffic.misses)} misses (${missRate}%) · ${num(d.traffic.errors)} server errors`} tone={d.traffic.errors ? "warn" : null} />
+        <Tile label="Paid, not settled yet (30 days)" value={inr(d.clearance?.amount || 0)} note={`${num(d.clearance?.unsettled || 0)} payments in clearing with SBI`} />
         <Tile label="Pending > 7 days" value={num(p.stalePending)} note="reconcile with SBI" tone={p.stalePending ? "warn" : null} />
       </div>
       <div className="adm-grid2">
@@ -77,12 +90,8 @@ function StatusGuide() {
     <section className="adm-card adm-guide">
       <h2>What the status means</h2>
       <dl className="adm-dl">
-        <dt><Status value="SUCCESS" /></dt><dd>Paid. SBI has confirmed the payment; the student has paid. SBI's stage is shown under it, and every stage is a successful payment:
-          <em> Payment In Clearing</em> (successful, settlement to the University account under way),
-          <em> Transaction Hold</em> (successful, held by SBI's risk checks),
-          <em> Payment Sighted</em> (in SBI's reconciliation, the day after payment),
-          <em> Transaction Settled</em> (settled to the University account),
-          <em> Transaction Paid Out</em> (paid out).</dd>
+        <dt><Status value="SUCCESS" /></dt><dd>Paid. SBI has confirmed the payment; the student has paid. Below it, SBI's clearance stage. Every stage is a successful payment (SBI: status SUCCESS):
+          <ul className="adm-stages">{STAGES.map(([key, name, tone, note]) => <li key={key}><span className={`adm-pill ${tone}`}>{name}</span> {note}</li>)}</ul></dd>
         <dt><Status value="PENDING" /></dt><dd>Awaiting SBI's final result. The portal re-checks with SBI automatically; the student should not pay again.</dd>
         <dt><Status value="INITIATED" /></dt><dd>Started. The student opened the SBI page but has not finished; closed automatically if never paid.</dd>
         <dt><Status value="FAILED" /> <Status value="CANCELLED" /> <Status value="EXPIRED" /></dt><dd>Not paid. The student may pay again.</dd>
@@ -94,7 +103,7 @@ function StatusGuide() {
 export function Payments({ user }) {
   const scope = user?.payment_scope;
   const [params, setParams] = useSearchParams();
-  const filters = { from: params.get("from") || istDate(-29), to: params.get("to") || istDate(0), status: params.get("status") || "", category: params.get("category") || "", partner: params.get("partner") || "", q: params.get("q") || "", page: params.get("page") || "1" };
+  const filters = { from: params.get("from") || istDate(-29), to: params.get("to") || istDate(0), status: params.get("status") || "", stage: params.get("stage") || "", category: params.get("category") || "", partner: params.get("partner") || "", q: params.get("q") || "", page: params.get("page") || "1" };
   const query = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
   const state = useAdminData(() => adminApi.payments(query), [params.toString()]);
   const [q, setQ] = useState(filters.q);
@@ -111,6 +120,7 @@ export function Payments({ user }) {
         <label>From<input type="date" value={filters.from} max={filters.to} onChange={e => update("from", e.target.value)} /></label>
         <label>To<input type="date" value={filters.to} min={filters.from} onChange={e => update("to", e.target.value)} /></label>
         <label>Status<select value={filters.status} onChange={e => update("status", e.target.value)}><option value="">All</option>{STATUSES.map(s => <option key={s} value={s}>{label(s)}</option>)}</select></label>
+        <label>Clearance<select value={filters.stage} onChange={e => update("stage", e.target.value)}><option value="">All</option><option value="UNSETTLED">Paid, not settled yet</option>{STAGES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
         {!scope && <label>Source<select value={filters.partner} onChange={e => update("partner", e.target.value)}><option value="">All</option><option value="NONE">This portal's forms</option><option value="EXAMS">EXAMS</option><option value="SPLSUPPLE">SPLSUPPLE</option><option value="CPDFCI">CPDFCI</option></select></label>}
         <form onSubmit={e => { e.preventDefault(); update("q", q.trim()); }} className="adm-search">
           <label>Search<input value={q} onChange={e => setQ(e.target.value)} placeholder="Order no., ATRN, roll, name, application no." /></label>
@@ -130,7 +140,7 @@ export function Payments({ user }) {
                 <td>{label(r.payment_category)}<br /><small className="adm-muted">{label(r.payment_type)}</small></td>
                 <td>{r.partner_id || "Portal"}{r.partner_ref && <><br /><small className="adm-muted">{r.partner_ref}</small></>}</td>
                 <td className="num">{inr(r.amount)}</td>
-                <td><Status value={r.status} />{r.bank_stage && <><br /><small className="adm-muted">{r.bank_stage}</small></>}</td>
+                <td><Status value={r.status} />{r.clearance ? <><br /><Clearance c={r.clearance} /></> : r.bank_stage && <><br /><small className="adm-muted">{r.bank_stage}</small></>}</td>
                 <td className="adm-mono">{r.bankTxnId || "—"}</td>
               </tr>
             ))}</tbody>
@@ -158,9 +168,12 @@ export function PaymentDetail({ user }) {
     try { setCheck(await adminApi.verifyPayment(id)); state.reload(); } catch (err) { setCheck({ error: errorText(err) }); }
   };
   if (!state.data) return <><PageHead title="Payment" /><Loading state={state} /></>;
-  const { order: o, bank } = state.data;
+  const { order: o, bank, clearance } = state.data;
   const rows = [
-    ["Order no.", <span className="adm-mono">{o.merchantTxnId}</span>], ["Status", <Status value={o.status} />], ["Amount", inr(o.amount)],
+    ["Order no.", <span className="adm-mono">{o.merchantTxnId}</span>], ["Status", <Status value={o.status} />],
+    ["Clearance (SBI)", clearance ? <><Clearance c={clearance} /> <small className="adm-muted">{clearance.note}</small></> : "—"],
+    ["SBI status", bank?.bankStatus ? `${bank.bankStatus}${bank.statusDescription ? ` · ${bank.statusDescription}` : ""}` : bank?.statusDescription || "—"],
+    ["Last checked with SBI", bank?.verifiedAt ? when(bank.verifiedAt) : "—"], ["Amount", inr(o.amount)],
     ["ATRN (SBI reference)", o.bankTxnId || "—"], ["Pay mode", o.payment_mode || "—"], ["Category", `${label(o.payment_category)} · ${label(o.payment_type)}`],
     ["Course", o.course || "—"], ["Remarks", o.remarks || "—"], ["Name", o.student_name], ["Roll / application no.", o.student_roll],
     ["Email", o.email || "—"], ["Mobile", o.mobile || "—"], ["College", [o.college_code, o.college_name].filter(Boolean).join(" · ") || "—"],
@@ -226,6 +239,8 @@ export function Reports({ user }) {
             <ReportTable title="By fee category" rows={d.byCategory} first="category" />
             <ReportTable title="By source" rows={d.byPartner} first="partner" />
             <ReportTable title="Paid, by pay mode" rows={d.byMode} first="mode" />
+            <section className="adm-card"><h2>Paid, by clearance (SBI)</h2><table className="adm-table"><thead><tr><th>Stage</th><th className="num">Orders</th><th className="num">Amount</th></tr></thead>
+              <tbody>{(d.byStage || []).map(r => <tr key={r.stage || "none"}><td>{r.clearance ? <Clearance c={r.clearance} /> : <span className="adm-muted">Not checked yet</span>}</td><td className="num">{num(r.orders)}</td><td className="num">{inr(r.amount)}</td></tr>)}</tbody></table></section>
             <section className="adm-card"><h2>By status</h2><table className="adm-table"><thead><tr><th>Status</th><th className="num">Orders</th><th className="num">Amount</th></tr></thead>
               <tbody>{d.byStatus.map(r => <tr key={r.status}><td><Status value={r.status} /></td><td className="num">{num(r.orders)}</td><td className="num">{inr(r.amount)}</td></tr>)}</tbody></table></section>
           </div>

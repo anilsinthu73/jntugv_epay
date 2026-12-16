@@ -1,6 +1,7 @@
 // Admin panel API (/api/admin). Every route except /login requires a session (middleware/adminAuth.js);
 // changes require the "admin" role. Personal data is minimised: lists show masked email and mobile.
-const { Op, QueryTypes } = require("sequelize");
+const { Op, QueryTypes, literal } = require("sequelize");
+const { clearanceOf, SUCCESS_STAGES, STAGE_BY_KEY, SETTLED_DESCRIPTIONS } = require("../utils/sbiStatus");
 const { z } = require("zod");
 const db = require("../models");
 const logger = require("../utils/logger");
@@ -30,6 +31,16 @@ const maskEmail = e => (e && e.includes("@") ? e.replace(/^(.)(.*)(@.*)$/, (m, a
 // SBI's stage of a payment (status description from the double verification), e.g. "Payment In Clearing",
 // "Transaction Settled". For SUCCESS these are all successful payments at different settlement stages.
 const bankStage = raw => { try { return JSON.parse(raw || "null")?.statusDescription || null; } catch { return null; } };
+// SQL for the stored SBI status description (gateway_response is JSON text; anything else counts as none).
+const STAGE_SQL = "CASE WHEN JSON_VALID(gateway_response) THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(gateway_response, '$.statusDescription')), '') ELSE '' END";
+const quoteFixed = d => `'${String(d).replace(/[^A-Za-z ]/g, "")}'`; // our own fixed descriptions only
+const SETTLED_SQL = SETTLED_DESCRIPTIONS.map(quoteFixed).join(", ");
+// Filter by clearance stage: a stage key, or UNSETTLED (paid, not settled yet).
+function stageWhere(stage) {
+  if (stage === "UNSETTLED") return literal(`(${STAGE_SQL}) NOT IN (${SETTLED_SQL})`);
+  const s = STAGE_BY_KEY.get(stage);
+  return s ? literal(`(${STAGE_SQL}) = ${quoteFixed(s.description)}`) : null;
+}
 const maskMobile = m => (m && m.length >= 4 ? "••••••" + m.slice(-4) : m || null);
 
 // "YYYY-MM-DD" (India time) to a UTC range; defaults to the last 30 days.
@@ -135,8 +146,12 @@ exports.overview = wrap(async (req, res) => {
       FROM api_metrics WHERE hour >= ?`, { replacements: [since(24)], type: QueryTypes.SELECT }),
   ]);
   const stalePending = await Payment.count({ where: { status: "PENDING", createdAt: { [Op.lt]: since(24 * 7) } } });
+  // Paid in the last 30 days but not settled by SBI yet (in clearing, sighted, on hold).
+  const [unsettled] = (await db.sequelize.query(`SELECT COUNT(*) n, COALESCE(SUM(amount), 0) amount, SUM((${STAGE_SQL}) = 'Transaction Hold') hold
+    FROM payments WHERE status = 'SUCCESS' AND createdAt >= ? AND (${STAGE_SQL}) NOT IN (${SETTLED_SQL})`, { replacements: [since(24 * 30)], type: QueryTypes.SELECT })) || [];
   res.json({
     payments: { day, week, month, open, stalePending },
+    clearance: { unsettled: Number(unsettled?.n || 0), amount: Number(unsettled?.amount || 0), hold: Number(unsettled?.hold || 0) },
     recent,
     traffic: { hits: Number(traffic[0]?.hits || 0), misses: Number(traffic[0]?.misses || 0), errors: Number(traffic[0]?.errors || 0) },
     portal: {
@@ -157,6 +172,7 @@ function safePartner(id) {
 
 const listQuery = z.object({
   status: z.enum(STATUSES).optional(),
+  stage: z.enum(["UNSETTLED", ...SUCCESS_STAGES.map(s => s.key)]).optional(),
   category: z.string().regex(/^[A-Z_]{2,40}$/).optional(),
   partner: z.string().regex(/^([A-Z0-9]{2,32}|NONE)$/).optional(),
   q: z.string().trim().max(64).optional(),
@@ -169,12 +185,13 @@ exports.payments = wrap(async (req, res) => {
   if (!parsed.success) return bad(res, "Invalid filter.");
   const r = range(req.query);
   if (!r) return bad(res, "Invalid date range (at most 400 days).");
-  const { status, category, partner, q, page, size } = parsed.data;
+  const { status, stage, category, partner, q, page, size } = parsed.data;
   const where = { createdAt: { [Op.between]: [r.start, r.end] } };
   if (status) where.status = status;
   if (category) where.payment_category = category;
   if (partner) where.partner_id = partner === "NONE" ? null : partner;
   if (req.admin.payment_scope) where.payment_category = req.admin.payment_scope; // team accounts: own category only
+  if (stage) { where.status = "SUCCESS"; where[Op.and] = [stageWhere(stage)]; } // clearance stages are of paid orders
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
     where[Op.or] = [{ merchantTxnId: q }, { bankTxnId: q }, { student_roll: { [Op.like]: like } }, { partner_ref: { [Op.like]: like } }, { student_name: { [Op.like]: like } }];
@@ -184,7 +201,10 @@ exports.payments = wrap(async (req, res) => {
     attributes: ["merchantTxnId", "payment_category", "payment_type", "partner_id", "partner_ref", "student_roll", "student_name", "email", "mobile", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "createdAt", "updatedAt"],
   });
   res.json({ total: count, page, size, from: r.from, to: r.to,
-    rows: rows.map(({ gateway_response, ...p }) => ({ ...p, bank_stage: bankStage(gateway_response), email: maskEmail(p.email), mobile: maskMobile(p.mobile) })) });
+    rows: rows.map(({ gateway_response, ...p }) => {
+      const desc = bankStage(gateway_response);
+      return { ...p, bank_stage: desc, clearance: clearanceOf(p.status, desc), email: maskEmail(p.email), mobile: maskMobile(p.mobile) };
+    }) });
 });
 
 exports.payment = wrap(async (req, res) => {
@@ -200,7 +220,7 @@ exports.payment = wrap(async (req, res) => {
   const full = req.admin.role === "admin" && !req.admin.payment_scope;
   if (!full) Object.assign(order, { email: maskEmail(order.email), mobile: maskMobile(order.mobile) });
   await audit(req, req.admin.username, "payment.view", id);
-  res.json({ order, bank });
+  res.json({ order, bank, clearance: clearanceOf(order.status, bank?.statusDescription) });
 });
 
 exports.verifyPayment = wrap(async (req, res) => {
@@ -223,7 +243,7 @@ exports.reports = wrap(async (req, res) => {
   const rep = [r.start, r.end];
   const q = (sql) => db.sequelize.query(sql, { replacements: rep, type: QueryTypes.SELECT });
   const day = `DATE(CONVERT_TZ(createdAt, '+00:00', '${IST}'))`;
-  const [byDay, byCategory, byPartner, byStatus, byMode] = await Promise.all([
+  const [byDay, byCategory, byPartner, byStatus, byMode, byStage] = await Promise.all([
     q(`SELECT ${day} day, COUNT(*) orders, SUM(status='SUCCESS') paid, SUM(CASE WHEN status='SUCCESS' THEN amount ELSE 0 END) amount,
          SUM(status IN ('FAILED','CANCELLED','EXPIRED')) unpaid FROM payments WHERE createdAt BETWEEN ? AND ? GROUP BY day ORDER BY day`),
     q(`SELECT payment_category category, COUNT(*) orders, SUM(status='SUCCESS') paid, SUM(CASE WHEN status='SUCCESS' THEN amount ELSE 0 END) amount
@@ -232,9 +252,11 @@ exports.reports = wrap(async (req, res) => {
          FROM payments WHERE createdAt BETWEEN ? AND ? GROUP BY partner ORDER BY orders DESC`),
     q(`SELECT status, COUNT(*) orders, SUM(amount) amount FROM payments WHERE createdAt BETWEEN ? AND ? GROUP BY status`),
     q(`SELECT COALESCE(payment_mode, '—') mode, COUNT(*) orders, SUM(amount) amount FROM payments WHERE status='SUCCESS' AND createdAt BETWEEN ? AND ? GROUP BY mode ORDER BY orders DESC`),
+    q(`SELECT ${STAGE_SQL} stage, COUNT(*) orders, SUM(amount) amount FROM payments WHERE status='SUCCESS' AND createdAt BETWEEN ? AND ? GROUP BY stage`),
   ]);
   const num = rows => rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) && k !== "day" ? Number(v) : v])));
-  res.json({ from: r.from, to: r.to, byDay: num(byDay), byCategory: num(byCategory), byPartner: num(byPartner), byStatus: num(byStatus), byMode: num(byMode) });
+  res.json({ from: r.from, to: r.to, byDay: num(byDay), byCategory: num(byCategory), byPartner: num(byPartner), byStatus: num(byStatus), byMode: num(byMode),
+    byStage: num(byStage).map(r => ({ ...r, clearance: clearanceOf("SUCCESS", r.stage) })) });
 });
 
 // CSV for Finance reconciliation. No email or mobile numbers.

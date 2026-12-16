@@ -14,7 +14,7 @@ const bankQuery = jest.fn();
 const bankSays = orderStatus => bankQuery.mockResolvedValue({ orderRefNumber: id, orderAmount: "7500", currency: "INR", orderStatus });
 const order = status => ({ merchantTxnId: id, status, amount: "7500.00", partner_id: "SPLSUPPLE" });
 const NOW = Date.parse("2026-12-15T12:00:00Z");
-const ENV = { PAYMENT_SWEEP_PAUSE_MS: "0" };
+const ENV = { PAYMENT_SWEEP_PAUSE_MS: "0", PAYMENT_CLEARANCE_DAYS: "off" }; // settlement follow-up has its own test
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -146,6 +146,22 @@ describe("sweep", () => {
     expect(initiated.status).toBe("INITIATED");
     expect(Object.getOwnPropertySymbols(initiated.createdAt).map(s => initiated.createdAt[s].getTime())).toEqual([cutoff]);
     expect(pending.status).toBe("PENDING");
+  });
+
+  test("paid orders are followed until SBI settles them, once a day, and stay SUCCESS", async () => {
+    const env = { PAYMENT_SWEEP_PAUSE_MS: "0" };
+    Payment.findAll.mockResolvedValueOnce([]).mockResolvedValueOnce([{ merchantTxnId: "JNTUGVpaid", status: "SUCCESS" }]);
+    verify().mockResolvedValueOnce({ merchantTxnId: "JNTUGVpaid", status: "SUCCESS" });
+    const counts = await sweep.runOnce({ now: NOW, env });
+    expect(counts).toMatchObject({ checked: 1, clearance: 1, updated: 0, errors: 0 });
+    const q = Payment.findAll.mock.calls[1][0];
+    expect(q.where.status).toBe("SUCCESS");
+    const sym = Object.getOwnPropertySymbols;
+    expect(sym(q.where.createdAt).map(s => q.where.createdAt[s].getTime())).toEqual([NOW - 10 * 86400000]);
+    expect(sym(q.where.updatedAt).map(s => q.where.updatedAt[s].getTime())).toEqual([NOW - 24 * 3600000]);
+    const sql = sym(q.where).map(s => q.where[s])[0][0].val;
+    expect(sql).toMatch(/NOT IN \('Transaction Settled', 'Transaction Paid Out'\)/);
+    expect(Payment.update).not.toHaveBeenCalled();
   });
 
   test("nothing is deleted unless a retention period is set, and then only abandoned orders without an ATRN", async () => {

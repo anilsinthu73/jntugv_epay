@@ -50,7 +50,10 @@ node scripts/admin-users.js create splsupple.team@jntugv.edu.in --scope SPECIAL_
 ```
 
 For them `SUCCESS` means paid (confirmed by SBI) and `PENDING` means SBI has not given a final result yet (the
-portal keeps re-checking). SBI's stage is shown under each status and in the CSV ("SBI stage"). SBI confirmed that
+portal keeps re-checking). SBI's clearance stage is shown under each paid payment, on its page (with SBI's status and when it was last
+checked), in the CSV ("SBI stage"), and can be filtered ("Clearance": paid not settled yet, or one stage). Admins
+also see "Paid, not settled yet" on the Overview, a warning for payments on hold, and "Paid, by clearance" in
+Reports. Paid orders are re-checked with SBI once a day until settled. SBI confirmed that
 these stages all have status SUCCESS and are successful payments: Payment In Clearing, Transaction Hold (high-risk
 hold), Payment Sighted (reconciliation file received the next day), Transaction Settled, Transaction Paid Out. Scopes: `SPECIAL_SUPPLEMENTARY`,
 `CERTIFICATE`, `PROGRAMME`, `ADMISSION`, `PHD_FEE`, `PGCP_COURSE`, `HOSTEL_FEE`, `AFFILIATION`, `OTHER_FEE`.
