@@ -110,6 +110,8 @@ temp/
 # Additional for full-stack
 backend/logs/
 frontend/dist/
+frontend/dist.next/
+frontend/dist.prev/
 
 # Local development TLS certificates and generated integration artifacts
 backend/certs/

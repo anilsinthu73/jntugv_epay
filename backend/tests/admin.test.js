@@ -1,4 +1,20 @@
 // Admin panel: sign-in (password + authenticator), sessions, roles, maintenance mode, traffic counts.
+// Throwaway partner keys, so the traffic test does not depend on the keys installed on a server.
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const KEY_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-keys-"));
+process.env.PARTNER_KEYS_DIR = KEY_DIR;
+process.env.PARTNER_SPLSUPPLE_RETURN_ORIGIN = "https://exams.example.org";
+{
+  const { generateKeyPairSync } = require("node:crypto");
+  const pem = (key, type) => key.export({ type, format: "pem" });
+  const pair = () => generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const write = (dir, files) => { fs.mkdirSync(dir, { recursive: true }); for (const [f, v] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), v); };
+  write(path.join(KEY_DIR, "pay"), { "sign.pem": pem(pair().privateKey, "pkcs8"), "enc.pem": pem(pair().privateKey, "pkcs8") });
+  write(path.join(KEY_DIR, "partners", "SPLSUPPLE"), { "sign.pub.pem": pem(pair().publicKey, "spki"), "enc.pub.pem": pem(pair().publicKey, "spki") });
+}
+afterAll(() => fs.rmSync(KEY_DIR, { recursive: true, force: true }));
 process.env.RECEIPT_SIGNING_KEY = "unit-test-key-with-at-least-32-bytes";
 process.env.PAYMENTS_ENABLED = "true";
 process.env.SBI_ENVIRONMENT = "LIVE";
