@@ -16,6 +16,8 @@ const apiMetrics = require("../services/apiMetrics");
 const { PARTNERS, partnerConfig, payKeys } = require("../utils/partnerAuth");
 const { livePaymentsEnabled } = require("../config/production");
 const { publicServices } = require("../config/services");
+const { paymentCharges, settlementOf } = require("../utils/charges");
+const logBuffer = require("../utils/logBuffer");
 
 const Payment = db.Payment;
 const STATUSES = ["INITIATED", "PENDING", "SUCCESS", "FAILED", "CANCELLED", "EXPIRED", "REFUNDED"];
@@ -170,37 +172,73 @@ function safePartner(id) {
 
 /* ---------------------------- payments ---------------------------- */
 
+const SORTS = {
+  newest: [["createdAt", "DESC"]], oldest: [["createdAt", "ASC"]],
+  amount_desc: [["amount", "DESC"], ["createdAt", "DESC"]], amount_asc: [["amount", "ASC"], ["createdAt", "DESC"]],
+};
+const money = z.coerce.number().min(0).max(10000000);
 const listQuery = z.object({
   status: z.enum(STATUSES).optional(),
   stage: z.enum(["UNSETTLED", ...SUCCESS_STAGES.map(s => s.key)]).optional(),
   category: z.string().regex(/^[A-Z_]{2,40}$/).optional(),
   partner: z.string().regex(/^([A-Z0-9]{2,32}|NONE)$/).optional(),
+  mode: z.string().regex(/^([A-Z_]{1,20}|NONE)$/).optional(),
+  min: money.optional(),
+  max: money.optional(),
   q: z.string().trim().max(64).optional(),
+  sort: z.enum(Object.keys(SORTS)).default("newest"),
   page: z.coerce.number().int().min(1).max(10000).default(1),
   size: z.coerce.number().int().min(10).max(100).default(25),
 }).passthrough();
 
-exports.payments = wrap(async (req, res) => {
-  const parsed = listQuery.safeParse(req.query);
-  if (!parsed.success) return bad(res, "Invalid filter.");
-  const r = range(req.query);
-  if (!r) return bad(res, "Invalid date range (at most 400 days).");
-  const { status, stage, category, partner, q, page, size } = parsed.data;
+/** Payments filter from the query (dates in India time), for the list and the CSV. { error } when invalid. */
+function paymentFilter(query, admin) {
+  const parsed = listQuery.safeParse(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== "")));
+  if (!parsed.success) return { error: "Invalid filter." };
+  const r = range(query);
+  if (!r) return { error: "Invalid date range (at most 400 days)." };
+  const { status, stage, category, partner, mode, min, max, q } = parsed.data;
+  if (min !== undefined && max !== undefined && min > max) return { error: "The lowest amount is above the highest." };
   const where = { createdAt: { [Op.between]: [r.start, r.end] } };
+  const and = [];
   if (status) where.status = status;
   if (category) where.payment_category = category;
   if (partner) where.partner_id = partner === "NONE" ? null : partner;
-  if (req.admin.payment_scope) where.payment_category = req.admin.payment_scope; // team accounts: own category only
-  if (stage) { where.status = "SUCCESS"; where[Op.and] = [stageWhere(stage)]; } // clearance stages are of paid orders
+  if (mode) where.payment_mode = mode === "NONE" ? null : mode;
+  if (min !== undefined || max !== undefined) {
+    where.amount = { ...(min !== undefined ? { [Op.gte]: min } : {}), ...(max !== undefined ? { [Op.lte]: max } : {}) };
+  }
+  if (admin.payment_scope) where.payment_category = admin.payment_scope; // team accounts: own category only
+  if (stage) { where.status = "SUCCESS"; and.push(stageWhere(stage)); } // clearance stages are of paid orders
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
-    where[Op.or] = [{ merchantTxnId: q }, { bankTxnId: q }, { student_roll: { [Op.like]: like } }, { partner_ref: { [Op.like]: like } }, { student_name: { [Op.like]: like } }];
+    and.push({ [Op.or]: [{ merchantTxnId: q }, { bankTxnId: q }, { student_roll: { [Op.like]: like } }, { partner_ref: { [Op.like]: like } }, { student_name: { [Op.like]: like } }] });
   }
-  const { rows, count } = await Payment.findAndCountAll({
-    where, order: [["createdAt", "DESC"]], limit: size, offset: (page - 1) * size, raw: true,
-    attributes: ["merchantTxnId", "payment_category", "payment_type", "partner_id", "partner_ref", "student_roll", "student_name", "email", "mobile", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "createdAt", "updatedAt"],
-  });
-  res.json({ total: count, page, size, from: r.from, to: r.to,
+  if (and.length) where[Op.and] = and;
+  return { where, range: r, options: parsed.data };
+}
+
+exports.payments = wrap(async (req, res) => {
+  const f = paymentFilter(req.query, req.admin);
+  if (f.error) return bad(res, f.error);
+  const { where, range: r, options: { page, size, sort } } = f;
+  const scope = req.admin.payment_scope;
+  const [{ rows, count }, byStatus, categories, modes] = await Promise.all([
+    Payment.findAndCountAll({
+      where, order: SORTS[sort], limit: size, offset: (page - 1) * size, raw: true,
+      attributes: ["merchantTxnId", "payment_category", "payment_type", "partner_id", "partner_ref", "student_roll", "student_name", "email", "mobile", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "createdAt", "updatedAt"],
+    }),
+    // Totals of everything the filter matches (all pages).
+    Payment.findAll({ where, raw: true, group: ["status"],
+      attributes: ["status", [db.sequelize.fn("COUNT", "*"), "n"], [db.sequelize.fn("SUM", db.sequelize.col("amount")), "amount"]] }),
+    // Choices for the filters, from the data itself.
+    Payment.findAll({ where: scope ? { payment_category: scope } : {}, attributes: [[db.sequelize.fn("DISTINCT", db.sequelize.col("payment_category")), "c"]], raw: true }),
+    Payment.findAll({ where: { payment_mode: { [Op.ne]: null }, ...(scope ? { payment_category: scope } : {}) }, attributes: [[db.sequelize.fn("DISTINCT", db.sequelize.col("payment_mode")), "m"]], raw: true }),
+  ]);
+  const list = v => (Array.isArray(v) ? v : []);
+  const summary = Object.fromEntries(list(byStatus).map(x => [x.status, { count: Number(x.n), amount: Number(x.amount || 0) }]));
+  res.json({ total: count, page, size, sort, from: r.from, to: r.to, summary,
+    choices: { categories: list(categories).map(x => x.c).filter(Boolean).sort(), modes: list(modes).map(x => x.m).filter(Boolean).sort() },
     rows: rows.map(({ gateway_response, ...p }) => {
       const desc = bankStage(gateway_response);
       return { ...p, bank_stage: desc, clearance: clearanceOf(p.status, desc), email: maskEmail(p.email), mobile: maskMobile(p.mobile) };
@@ -220,7 +258,11 @@ exports.payment = wrap(async (req, res) => {
   const full = req.admin.role === "admin" && !req.admin.payment_scope;
   if (!full) Object.assign(order, { email: maskEmail(order.email), mobile: maskMobile(order.mobile) });
   await audit(req, req.admin.username, "payment.view", id);
-  res.json({ order, bank, clearance: clearanceOf(order.status, bank?.statusDescription) });
+  // Admin actions on this order (re-checks, views), for full admins only.
+  const history = full ? await db.AdminAudit.findAll({ where: { action: { [Op.in]: ["payment.verify", "payment.view"] }, detail: { [Op.like]: `${id}%` } },
+    order: [["createdAt", "DESC"]], limit: 30, raw: true, attributes: ["createdAt", "username", "action", "detail"] }) : undefined;
+  res.json({ order, bank, clearance: clearanceOf(order.status, bank?.statusDescription),
+    charges: p.status === "SUCCESS" ? paymentCharges(p) : null, settlement: settlementOf(p), ...(history ? { history } : {}) });
 });
 
 exports.verifyPayment = wrap(async (req, res) => {
@@ -259,29 +301,36 @@ exports.reports = wrap(async (req, res) => {
     byStage: num(byStage).map(r => ({ ...r, clearance: clearanceOf("SUCCESS", r.stage) })) });
 });
 
-// CSV for Finance reconciliation. No email or mobile numbers.
+// CSV for Finance reconciliation, with the same filters as the payments list. No email or mobile numbers.
 exports.reportCsv = wrap(async (req, res) => {
-  const r = range(req.query);
-  if (!r) return bad(res, "Invalid date range (at most 400 days).");
-  const where = { createdAt: { [Op.between]: [r.start, r.end] } };
-  if (STATUSES.includes(req.query.status)) where.status = req.query.status;
+  const f = paymentFilter(req.query, req.admin);
+  if (f.error) return bad(res, f.error);
+  const { where, range: r, options: { sort } } = f;
   const scope = req.admin.payment_scope;
-  if (scope) where.payment_category = scope; // team accounts: own category only
-  const rows = await Payment.findAll({ where, order: [["createdAt", "ASC"]], raw: true, limit: 50000,
+  const rows = await Payment.findAll({ where, order: sort === "newest" ? [["createdAt", "ASC"]] : SORTS[sort], raw: true, limit: 50000,
     attributes: ["createdAt", "merchantTxnId", "bankTxnId", "status", "amount", "payment_mode", "payment_category", "payment_type", "course", "partner_id", "partner_ref", "student_roll", "student_name", "remarks", "gateway_response"] });
   const cell = v => {
     let s = v instanceof Date ? new Date(v.getTime() + 5.5 * 3600000).toISOString().replace("T", " ").slice(0, 19) : String(v ?? "");
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // no spreadsheet formulas
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = ["Date (IST)", "Order no.", "ATRN", "Status", "SBI stage", "Amount", "Pay mode", "Category", "Type", "Course", "Partner", "Partner ref", "Roll / application no.", "Name", "Remarks"];
-  const line = ({ gateway_response, ...p }) => { const v = Object.values(p); v.splice(4, 0, bankStage(gateway_response)); return v; };
+  const head = ["Date (IST)", "Order no.", "ATRN", "Status", "SBI stage", "Amount", "Pay mode", "Category", "Type", "Course", "Partner", "Partner ref", "Roll / application no.", "Name", "Remarks",
+    "Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled"];
+  const line = ({ gateway_response, ...p }) => {
+    const v = Object.values(p);
+    v.splice(4, 0, bankStage(gateway_response));
+    const paid = p.status === "SUCCESS";
+    const c = paid ? paymentCharges({ ...p, gateway_response }) : null;
+    const settled = settlementOf({ ...p, gateway_response });
+    return [...v, c ? c.transaction_charge : "", c ? c.gst_on_charge : "", c?.charges_paid_by || "", c ? c.total_paid : "", settled ? (settled.settled ? "Yes" : "No") : ""];
+  };
   const csv = [head, ...rows.map(line)].map(line => line.map(cell).join(",")).join("\r\n");
-  await audit(req, req.admin.username, "report.export", `${r.from}..${r.to} ${rows.length} rows`);
+  const filters = ["status", "stage", "category", "partner", "mode", "min", "max", "q"].filter(k => req.query[k]).map(k => `${k}=${String(req.query[k]).slice(0, 40)}`).join(" ");
+  await audit(req, req.admin.username, "report.export", `${r.from}..${r.to} ${rows.length} rows${filters ? ` ${filters}` : ""}`);
   res.set("Content-Type", "text/csv; charset=utf-8");
   const name = scope ? `jntugv-${scope.toLowerCase().replace(/_/g, "-")}-payments` : "jntugv-payments";
   res.set("Content-Disposition", `attachment; filename="${name}-${r.from}-to-${r.to}.csv"`);
-  res.send("﻿" + csv);
+  res.send("\ufeff" + csv);
 });
 
 /* ---------------------------- API traffic ---------------------------- */
@@ -349,6 +398,8 @@ exports.maintenanceState = wrap(async (req, res) => {
   const sent = await db.sequelize.query(`SELECT window_id, notice, status, COUNT(*) n FROM mail_log WHERE window_id IS NOT NULL GROUP BY window_id, notice, status`, { type: QueryTypes.SELECT });
   res.json({
     current: maintenance.current(), paymentsEnabled: livePaymentsEnabled(), mail: { enabled: mailer.enabled() },
+    announcement: await maintenance.storedAnnouncement(), announcementLive: maintenance.announcement(),
+    contacts: Object.fromEntries((await db.sequelize.query("SELECT group_name, COUNT(*) n FROM notification_contacts WHERE active = 1 GROUP BY group_name", { type: QueryTypes.SELECT })).map(x => [x.group_name, Number(x.n)])),
     windows: windows.map(w => ({ ...w, notices_sent: JSON.parse(w.notices_sent || "[]"), mails: sent.filter(s => s.window_id === w.id).map(s => ({ notice: s.notice, status: s.status, count: Number(s.n) })) })),
   });
 });
@@ -358,19 +409,46 @@ const toggleSchema = z.object({ on: z.boolean(), message: z.string().trim().max(
 exports.setMaintenance = wrap(async (req, res) => {
   const parsed = toggleSchema.safeParse(req.body);
   if (!parsed.success) return bad(res, "Send { on: true|false, message }.");
+  const before = maintenance.current();
+  const wasOn = before.active && before.source === "manual";
   const state = await maintenance.setManual(parsed.data.on, parsed.data.message, req.admin.username);
-  await audit(req, req.admin.username, parsed.data.on ? "maintenance.on" : "maintenance.off", parsed.data.message || null);
+  const editing = parsed.data.on && wasOn;
+  await audit(req, req.admin.username, parsed.data.on ? (editing ? "maintenance.message" : "maintenance.on") : "maintenance.off", parsed.data.message || null);
   res.json({ current: state });
 });
 
-const windowSchema = z.object({
+const announcementSchema = z.object({
+  on: z.boolean(),
+  title: z.string().trim().max(80).optional().nullable(),
+  message: z.string().trim().max(500).optional(),
+  tone: z.enum(["info", "warning"]).default("info"),
+  starts_at: z.coerce.date().optional().nullable(),
+  until: z.coerce.date().optional().nullable(),
+}).refine(a => !a.on || (a.message && a.message.length >= 10), { message: "Write a message of at least 10 characters.", path: ["message"] })
+  .refine(a => !a.on || !a.until || a.until > Date.now(), { message: "The end must be in the future.", path: ["until"] })
+  .refine(a => !a.starts_at || !a.until || a.until > a.starts_at, { message: "The end must be after the start.", path: ["until"] });
+
+// Portal announcement: an information banner on the public site; payments stay open.
+exports.setAnnouncement = wrap(async (req, res) => {
+  const parsed = announcementSchema.safeParse(req.body);
+  if (!parsed.success) return bad(res, parsed.error.issues[0]?.message || "Invalid announcement.");
+  const a = parsed.data;
+  const value = a.on ? { on: true, title: a.title || null, message: a.message, tone: a.tone,
+    starts_at: a.starts_at ? a.starts_at.toISOString() : null, until: a.until ? a.until.toISOString() : null } : { on: false };
+  const stored = await maintenance.setAnnouncement(value, req.admin.username);
+  await audit(req, req.admin.username, a.on ? "announcement.on" : "announcement.off", a.on ? `${a.tone} ${a.message}` : null);
+  res.json({ announcement: stored, live: maintenance.announcement() });
+});
+
+const windowFields = {
   title: z.string().trim().min(3).max(150),
   message: z.string().trim().min(10).max(2000),
   starts_at: z.coerce.date(),
   ends_at: z.coerce.date(),
   audiences: z.array(z.enum(["PARTNER", "STAFF", "STUDENTS"])).max(3).default(["PARTNER", "STAFF", "STUDENTS"]),
   reminders: z.array(z.number().int().min(5).max(10080)).max(4).default([1440, 60]),
-}).refine(w => w.ends_at > w.starts_at, { message: "End must be after start.", path: ["ends_at"] })
+};
+const windowSchema = z.object(windowFields).refine(w => w.ends_at > w.starts_at, { message: "End must be after start.", path: ["ends_at"] })
   .refine(w => w.ends_at - w.starts_at <= 3 * 86400000, { message: "A window may last at most 3 days.", path: ["ends_at"] })
   .refine(w => w.starts_at > Date.now() - 5 * 60000, { message: "Start must be in the future.", path: ["starts_at"] });
 
@@ -387,6 +465,55 @@ exports.createWindow = wrap(async (req, res) => {
   await audit(req, req.admin.username, "maintenance.window.create", `#${row.id} ${w.title} ${w.starts_at.toISOString()}..${w.ends_at.toISOString()}`);
   maintenance.tick().catch(err => logger.error("maintenance.tick_failed", { errorName: err.name })); // announce now
   res.status(201).json({ window: row });
+});
+
+// Change a window. Before it starts: anything. While it runs: title, message and the end (not the start).
+// notify: mail an update to everyone already told about it.
+const windowUpdate = z.object({
+  title: windowFields.title.optional(), message: windowFields.message.optional(),
+  starts_at: z.coerce.date().optional(), ends_at: z.coerce.date().optional(),
+  audiences: z.array(z.enum(["PARTNER", "STAFF", "STUDENTS"])).min(1).max(3).optional(), reminders: z.array(z.number().int().min(5).max(10080)).max(4).optional(),
+  notify: z.boolean().default(false),
+});
+
+exports.updateWindow = wrap(async (req, res) => {
+  const win = await db.MaintenanceWindow.findByPk(Number(req.params.id), { raw: true });
+  if (!win || !["SCHEDULED", "ACTIVE"].includes(win.status)) return res.status(404).json({ error: "No open window with that number.", code: "NOT_FOUND" });
+  const parsed = windowUpdate.safeParse(req.body);
+  if (!parsed.success) return bad(res, parsed.error.issues[0]?.message || "Invalid change.");
+  const u = parsed.data;
+  const running = win.status === "ACTIVE";
+  const startMoved = u.starts_at && u.starts_at.getTime() !== new Date(win.starts_at).getTime();
+  if (running && (startMoved || u.audiences || u.reminders)) {
+    return bad(res, "A running window can change only its title, message and end.");
+  }
+  const starts = running ? new Date(win.starts_at) : (u.starts_at || new Date(win.starts_at));
+  const ends = u.ends_at || new Date(win.ends_at);
+  if (!(ends > starts)) return bad(res, "End must be after start.");
+  if (ends - starts > 3 * 86400000) return bad(res, "A window may last at most 3 days.");
+  if (ends <= new Date()) return bad(res, "End must be in the future. To end it now, use End now.");
+  if (!running && starts < Date.now() - 5 * 60000) return bad(res, "Start must be in the future.");
+  const overlap = await db.MaintenanceWindow.count({ where: { id: { [Op.ne]: win.id }, status: { [Op.in]: ["SCHEDULED", "ACTIVE"] }, starts_at: { [Op.lt]: ends }, ends_at: { [Op.gt]: starts } } });
+  if (overlap) return bad(res, "This overlaps another scheduled window.");
+  const change = {
+    ...(u.title ? { title: u.title } : {}), ...(u.message ? { message: u.message } : {}),
+    starts_at: starts, ends_at: ends,
+    ...(u.audiences ? { audiences: u.audiences.join(",") } : {}), ...(u.reminders ? { reminders: [...new Set(u.reminders)].join(",") } : {}),
+  };
+  // A new start time: reminders are worked out again from it.
+  let sent = maintenance.sentList(win);
+  if (!running && starts.getTime() !== new Date(win.starts_at).getTime()) sent = sent.filter(n => !n.startsWith("remind-"));
+  const updates = sent.filter(n => n.startsWith("update-")).length;
+  const told = sent.includes("announce") || sent.includes("start");
+  if (u.notify && told) sent.push(`update-${updates + 1}`);
+  await db.MaintenanceWindow.update({ ...change, notices_sent: JSON.stringify(sent) }, { where: { id: win.id } });
+  const fresh = await db.MaintenanceWindow.findByPk(win.id, { raw: true });
+  let mailed = null;
+  if (u.notify && told) mailed = await maintenance.sendNotice(fresh, `update-${updates + 1}`);
+  await maintenance.refresh();
+  const what = Object.keys(u).filter(k => k !== "notify").join(", ");
+  await audit(req, req.admin.username, "maintenance.window.update", `#${win.id} ${fresh.title}: ${what || "no change"}${mailed ? ` (update mailed: ${mailed.SENT} sent)` : ""}`);
+  res.json({ window: fresh, mailed });
 });
 
 exports.cancelWindow = wrap(async (req, res) => {
@@ -443,11 +570,36 @@ exports.deleteContact = wrap(async (req, res) => {
 });
 
 exports.mailStatus = wrap(async (req, res) => {
-  const [check, log] = await Promise.all([
-    mailer.verify(),
-    db.MailLog.findAll({ order: [["createdAt", "DESC"]], limit: 100, raw: true }),
+  res.json({ smtp: await mailer.verify() });
+});
+
+const pageOf = z.object({ page: z.coerce.number().int().min(1).max(10000).default(1), size: z.coerce.number().int().min(10).max(200).default(50) });
+const dayRange = query => {
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const out = {};
+  if (day.test(query.from || "")) out[Op.gte] = new Date(`${query.from}T00:00:00${IST}`);
+  if (day.test(query.to || "")) out[Op.lte] = new Date(`${query.to}T23:59:59.999${IST}`);
+  return Object.getOwnPropertySymbols(out).length ? out : null;
+};
+const likeOf = q => `%${String(q).trim().slice(0, 64).replace(/[%_\\]/g, "\\$&")}%`;
+
+// Mail log, filtered and paged. Student addresses are masked.
+exports.mailLog = wrap(async (req, res) => {
+  const { page, size } = pageOf.parse({ page: req.query.page || undefined, size: req.query.size || undefined });
+  const where = {};
+  if (["SENT", "FAILED", "SKIPPED"].includes(req.query.status)) where.status = req.query.status;
+  if (["PARTNER", "STAFF", "STUDENT", "TEST", "ADMIN"].includes(req.query.audience)) where.audience = req.query.audience;
+  if (/^[a-z0-9-]{2,32}$/.test(req.query.notice || "")) where.notice = req.query.notice.endsWith("-") ? { [Op.like]: `${req.query.notice}%` } : req.query.notice;
+  if (/^\d{1,9}$/.test(req.query.window || "")) where.window_id = Number(req.query.window);
+  const dates = dayRange(req.query);
+  if (dates) where.createdAt = dates;
+  if (req.query.q) where.recipient = { [Op.like]: likeOf(req.query.q) };
+  const [{ rows, count }, totals] = await Promise.all([
+    db.MailLog.findAndCountAll({ where, order: [["createdAt", "DESC"]], limit: size, offset: (page - 1) * size, raw: true }),
+    db.MailLog.findAll({ where, group: ["status"], attributes: ["status", [db.sequelize.fn("COUNT", "*"), "n"]], raw: true }),
   ]);
-  res.json({ smtp: check, log: log.map(l => ({ ...l, recipient: l.audience === "STUDENT" ? maskEmail(l.recipient) : l.recipient })) });
+  res.json({ total: count, page, size, totals: Object.fromEntries(totals.map(t => [t.status, Number(t.n)])),
+    log: rows.map(l => ({ ...l, recipient: l.audience === "STUDENT" ? maskEmail(l.recipient) : l.recipient })) });
 });
 
 exports.testMail = wrap(async (req, res) => {
@@ -464,6 +616,46 @@ exports.testMail = wrap(async (req, res) => {
   res.status(status === "SENT" ? 200 : 502).json({ status, error });
 });
 
+// Audit log: who did what in the panel. Filters: user, action (prefix), text, dates. CSV with format=csv.
 exports.auditLog = wrap(async (req, res) => {
-  res.json({ entries: await db.AdminAudit.findAll({ order: [["createdAt", "DESC"]], limit: 200, raw: true }) });
+  const csv = req.query.format === "csv";
+  const { page, size } = pageOf.parse({ page: req.query.page || undefined, size: req.query.size || undefined });
+  const where = {};
+  if (/^[\w.@-]{1,64}$/.test(req.query.user || "")) where.username = req.query.user;
+  // "maintenance." = the group: maintenance and every maintenance.* action.
+  const action = req.query.action || "";
+  if (/^[a-z.]{2,64}$/.test(action)) where.action = action.endsWith(".") ? { [Op.or]: [{ [Op.eq]: action.slice(0, -1) }, { [Op.like]: `${action}%` }] } : action;
+  const dates = dayRange(req.query);
+  if (dates) where.createdAt = dates;
+  if (req.query.q) where.detail = { [Op.like]: likeOf(req.query.q) };
+  if (csv) {
+    const rows = await db.AdminAudit.findAll({ where, order: [["createdAt", "DESC"]], limit: 20000, raw: true });
+    const cell = v => {
+      let t = v instanceof Date ? new Date(v.getTime() + 5.5 * 3600000).toISOString().replace("T", " ").slice(0, 19) : String(v ?? "");
+      if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+      return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const lines = [["Time (IST)", "User", "Action", "Detail", "Address"], ...rows.map(e => [e.createdAt, e.username, e.action, e.detail, e.ip])];
+    await audit(req, req.admin.username, "audit.export", `${rows.length} rows`);
+    res.set("Content-Type", "text/csv; charset=utf-8");
+    res.set("Content-Disposition", `attachment; filename="jntugv-admin-audit-${new Date().toISOString().slice(0, 10)}.csv"`);
+    return res.send("\ufeff" + lines.map(l => l.map(cell).join(",")).join("\r\n"));
+  }
+  const [{ rows, count }, users, actions] = await Promise.all([
+    db.AdminAudit.findAndCountAll({ where, order: [["createdAt", "DESC"]], limit: size, offset: (page - 1) * size, raw: true }),
+    db.AdminAudit.findAll({ attributes: [[db.sequelize.fn("DISTINCT", db.sequelize.col("username")), "u"]], raw: true }),
+    db.AdminAudit.findAll({ attributes: ["action", [db.sequelize.fn("COUNT", "*"), "n"]], group: ["action"], raw: true }),
+  ]);
+  res.json({ total: count, page, size, entries: rows,
+    users: users.map(x => x.u).filter(Boolean).sort(),
+    actions: actions.map(a => ({ action: a.action, count: Number(a.n) })).sort((a, b) => a.action.localeCompare(b.action)) });
+});
+
+// Recent application events (since the last restart), with personal fields hidden. Admins only.
+exports.systemLog = wrap(async (req, res) => {
+  const level = ["error", "warn", "info"].includes(req.query.level) ? req.query.level : "warn";
+  const event = /^[a-z_.]{1,80}$/.test(req.query.event || "") ? req.query.event : "";
+  const before = /^\d{1,12}$/.test(req.query.before || "") ? Number(req.query.before) : null;
+  const events = logBuffer.query({ level, event, q: String(req.query.q || "").slice(0, 64), limit: 200, before });
+  res.json({ level, events, summary: logBuffer.summary(), startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString() });
 });

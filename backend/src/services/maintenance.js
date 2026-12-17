@@ -5,7 +5,9 @@
 //           (GET /api/payment/checkout/:token). Replies: 503 MAINTENANCE.
 //   open:   SBI returns and callbacks, status checks, receipts, cancel, public keys: a payment already
 //           at the bank always completes and is recorded.
-// Notices for a window: "announce" when scheduled, reminders (default 24 h and 1 h before), "start", "end".
+// Notices for a window: "announce" when scheduled, reminders (default 24 h and 1 h before), "start", "end",
+// and "update-<n>" when an admin changes a window and chooses to tell those already notified.
+// Portal announcement: an information banner on the public site that does not pause payments.
 const { Op } = require("sequelize");
 const db = require("../models");
 const logger = require("../utils/logger");
@@ -16,7 +18,7 @@ const STUDENT_WINDOW_HOURS = 6;     // students whose payment started this recen
 const STUDENT_MAIL_CAP = 500;       // per notice, to stay well inside Google's daily limit
 const DEFAULT_MESSAGE = "Online payments are paused for scheduled maintenance. Please try again later.";
 
-let state = { manual: false, manualMessage: "", manualSince: null, manualBy: null, window: null, upcoming: [], loadedAt: 0 };
+let state = { manual: false, manualMessage: "", manualSince: null, manualBy: null, window: null, upcoming: [], announcement: null, loadedAt: 0 };
 
 async function readSetting(key) {
   const row = await db.PortalSetting.findByPk(key, { raw: true });
@@ -29,6 +31,7 @@ async function writeSetting(key, value, user) {
 
 async function refresh(now = new Date()) {
   const manual = JSON.parse((await readSetting("maintenance")) || "null") || {};
+  const announcement = JSON.parse((await readSetting("announcement")) || "null");
   const windows = await db.MaintenanceWindow.findAll({
     where: { status: { [Op.in]: ["SCHEDULED", "ACTIVE"] }, ends_at: { [Op.gt]: now } },
     order: [["starts_at", "ASC"]], raw: true,
@@ -40,6 +43,7 @@ async function refresh(now = new Date()) {
     manualBy: manual.by || null,
     window: windows.find(w => new Date(w.starts_at) <= now) || null,
     upcoming: windows.filter(w => new Date(w.starts_at) > now),
+    announcement: announcement?.on ? announcement : null,
     loadedAt: Date.now(),
   };
   return state;
@@ -63,20 +67,45 @@ function current(now = new Date()) {
 
 const publicWindow = w => ({ id: w.id, title: w.title, message: w.message, starts_at: w.starts_at, ends_at: w.ends_at });
 
+/** The portal announcement now showing, or null (switched off, not started yet, or past its end). */
+function announcement(now = new Date()) {
+  const a = state.announcement;
+  if (!a?.on) return null;
+  if (a.starts_at && new Date(a.starts_at) > now) return null;
+  if (a.until && new Date(a.until) <= now) return null;
+  return { title: a.title || null, message: a.message, tone: a.tone === "warning" ? "warning" : "info", until: a.until || null };
+}
+
 /** What the public site shows (banner / notice). Upcoming windows are shown from 7 days before. */
 function publicNotice(now = new Date()) {
   const c = current(now);
   const soon = state.upcoming.filter(w => new Date(w.starts_at) - now <= 7 * 86400000).map(publicWindow);
-  return { active: c.active, title: c.title, message: c.message, until: c.until, upcoming: soon };
+  return { active: c.active, title: c.title, message: c.message, until: c.until, upcoming: soon, announcement: announcement(now) };
 }
 
+/** Switch manual maintenance on or off. Switching it on again while on changes the message only. */
 async function setManual(on, message, user) {
-  const value = on ? { on: true, message: String(message || "").slice(0, 500), since: new Date().toISOString(), by: user } : { on: false };
+  const was = state.manual;
+  const value = on
+    ? { on: true, message: String(message || "").slice(0, 500), since: was ? state.manualSince : new Date().toISOString(), by: was ? state.manualBy : user,
+        ...(was ? { editedBy: user, editedAt: new Date().toISOString() } : {}) }
+    : { on: false };
   await writeSetting("maintenance", JSON.stringify(value), user);
   await refresh();
-  logger.warn(on ? "maintenance.manual_on" : "maintenance.manual_off", { by: user });
+  logger.warn(on ? (was ? "maintenance.manual_message" : "maintenance.manual_on") : "maintenance.manual_off", { by: user });
   return current();
 }
+
+/** Set or clear the portal announcement ({ on, title, message, tone, starts_at, until }). */
+async function setAnnouncement(value, user) {
+  const stored = value.on ? { ...value, by: user, at: new Date().toISOString() } : { on: false, by: user, at: new Date().toISOString() };
+  await writeSetting("announcement", JSON.stringify(stored), user);
+  await refresh();
+  logger.info(value.on ? "maintenance.announcement_on" : "maintenance.announcement_off", { by: user });
+  return stored;
+}
+
+const storedAnnouncement = async () => JSON.parse((await readSetting("announcement")) || "null");
 
 /** Express middleware for the routes that start a payment. */
 function guard(req, res, next) {
@@ -96,6 +125,18 @@ function compose(win, notice) {
     const lead = `The maintenance planned for ${when} (${win.title}) has been cancelled. Online payments on pay.jntugv.edu.in continue as usual.`;
     return { subject: `[${mailer.BRAND}] Maintenance cancelled: ${win.title}`, text: `${lead}\n\n${foot.text}`,
       html: `<div style="font-family:Arial,sans-serif;color:#14263a"><p>${mailer.escapeHtml(lead)}</p>${foot.html}</div>` };
+  }
+  if (String(notice).startsWith("update")) {
+    const running = new Date(win.starts_at) <= new Date();
+    const lead = running
+      ? `The maintenance on pay.jntugv.edu.in has changed. Online payments are now paused until ${fmt(win.ends_at)}.`
+      : `The maintenance on pay.jntugv.edu.in has changed. Online payments will now be paused from ${when}.`;
+    const esc = mailer.escapeHtml;
+    const tail = "Payments already made are safe: payments in progress at SBI are completed and recorded. Please do not pay twice.";
+    return { subject: `[${mailer.BRAND}] Maintenance updated: ${win.title}`,
+      text: `${lead}\n\n${win.message}\n\n${tail}\n\n${foot.text}`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:560px;color:#14263a"><h2 style="color:#0b2239;font-size:18px">${esc(`Maintenance updated: ${win.title}`)}</h2>
+<p>${esc(lead)}</p><p style="white-space:pre-line">${esc(win.message)}</p><p>${esc(tail)}</p>${foot.html}</div>` };
   }
   const head = {
     announce: `Scheduled maintenance: ${win.title}`,
@@ -214,4 +255,4 @@ function start() {
   timers.forEach(t => t.unref());
 }
 
-module.exports = { current, publicNotice, setManual, guard, refresh, tick, sendNotice, compose, recipients, start, DEFAULT_MESSAGE, _setState: s => { state = { ...state, ...s }; } };
+module.exports = { announcement, setAnnouncement, storedAnnouncement, sentList, current, publicNotice, setManual, guard, refresh, tick, sendNotice, compose, recipients, start, DEFAULT_MESSAGE, _setState: s => { state = { ...state, ...s }; } };

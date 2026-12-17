@@ -39,13 +39,17 @@ router.get("/partners", admin.partners);
 router.get("/maintenance", admin.maintenanceState);
 router.post("/maintenance", canChange, admin.setMaintenance);
 router.post("/maintenance/windows", canChange, admin.createWindow);
+router.put("/maintenance/windows/:id", canChange, admin.updateWindow);
 router.post("/maintenance/windows/:id/cancel", canChange, admin.cancelWindow);
+router.post("/maintenance/announcement", canChange, admin.setAnnouncement);
 router.get("/contacts", admin.contacts);
 router.post("/contacts", canChange, admin.saveContact);
 router.put("/contacts/:id", canChange, admin.saveContact);
 router.delete("/contacts/:id", canChange, admin.deleteContact);
 router.get("/mail", admin.mailStatus);
+router.get("/mail/log", admin.mailLog);
 router.post("/mail/test", canChange, admin.testMail);
 router.get("/audit", canChange, admin.auditLog);
+router.get("/logs", canChange, admin.systemLog);
 
 module.exports = router;

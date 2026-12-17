@@ -73,16 +73,29 @@ Security:
 
 ## 2. Pages
 
-| Page | Shows |
-|---|---|
-| Overview | Paid today / 7 / 30 days, open payments, API hits and misses (24 h), pending older than 7 days, latest payments, portal state |
-| Payments | Search and filter by date, status, source (portal or partner), order no., ATRN, roll, name, application no.; a payment's page with SBI's verification and "Re-check with SBI" |
-| Reports | Collected per day, by fee category, by source, by pay mode, by status; CSV download (paid only, or all orders) for Finance. The CSV has no email or mobile numbers |
-| API traffic | Requests per hour/day, hits (status < 400) and misses (4xx, 5xx) per endpoint, misses by reason code, response times |
-| Partners | Each partner portal: keys installed (key IDs, current/next), return address, requests and key/signature failures in 7 days, orders, last order and payment; this portal's own keys |
-| Maintenance | Switch maintenance on/off, schedule a window, scheduled windows with the mails sent |
-| Contacts & mail | Who gets maintenance mails, SMTP status, test mail, recent mails |
-| Audit log | Admin actions (admin role only) |
+The side menu is grouped: **Payments** (Overview, Payments, Reports), **Monitoring** (API traffic, Partners,
+System log, Audit log) and **Portal** (Maintenance & notices, Contacts & mail). Team accounts see only Payments.
+
+| Page | Shows | Who |
+|---|---|---|
+| Overview | Paid today / 7 / 30 days, open payments, paid but not settled, API hits and misses (24 h), pending older than 7 days, latest payments, portal state | Admins, viewers |
+| Payments | Filters (below), totals for the filter, the list with copy buttons for order no. and ATRN, and CSV of exactly what is filtered. A payment's page: order, settlement with SBI's stage, SBI charges and total paid, SBI's verification, admin activity on it (admins), "Re-check with SBI" (admins) | Admins, viewers, team accounts (own category) |
+| Reports | Collected per day, by fee category, by source, by pay mode, by status, by clearance; CSV for Finance | Admins, viewers (CSV: admins) |
+| API traffic | Requests per hour/day, hits and misses per endpoint, misses by reason code, response times | Admins, viewers |
+| Partners | Each partner portal's keys, return address, requests and failures in 7 days, orders; this portal's own keys | Admins, viewers |
+| System log | Recent warnings and errors from the payment server (section 6) | Admins |
+| Audit log | Every admin action, with filters, paging and CSV | Admins |
+| Maintenance & notices | Pause now, schedule a window, portal announcement, upcoming and past windows with their mails (section 3) | Admins change; viewers see |
+| Contacts & mail | Who gets maintenance mails, SMTP status, test mail, mail log with filters | Admins change; viewers see |
+
+**Payment filters.** Date presets (today, 7, 30, 90 days, this month, last month) or any range up to 400 days;
+status; SBI clearance stage (or "paid, not settled yet"); fee category; source (this portal or a partner); pay
+mode; amount from / up to; search by order no., ATRN, roll or application no., partner reference or name; sort
+(newest, oldest, highest or lowest amount); 25, 50 or 100 per page. Active filters show as chips that remove
+themselves when clicked; the filters are in the address, so a filtered list can be bookmarked or shared with
+another admin. The totals strip (all, paid, open, not completed, refunded) counts everything the filter matches,
+not just the page, and filters by status when clicked. The CSV has the same rows, plus the SBI charge, GST, who
+paid it, total paid and whether SBI has settled it; it never has email or mobile numbers.
 
 ## 3. Maintenance
 
@@ -105,7 +118,22 @@ Scheduled windows (at most 3 days each, no overlaps):
 | Reminders | Chosen: 1 week / 1 day / 3 hours / 1 hour / 15 minutes before | Same |
 | Started | At the start (payments pause automatically) | Same |
 | Completed | At the end (payments reopen automatically) | Same |
+| Update | When an admin changes the window and ticks "Mail an update" | Everyone already told |
 | Cancelled | If an announced window is cancelled | Everyone already told |
+
+**Changing a window.** Before it starts, everything can be changed; a new start time works the reminders out again.
+While it runs, the title, message and end can be changed (not the start); "End now" stops it. Tick "Mail an update"
+to send an *Update* notice to everyone already told. Changes are in the audit log.
+
+**Changing the message while maintenance is on.** Edit the message and press "Update message": the portal and
+partner replies show the new text at once; when and by whom it was switched on stay the same.
+
+**Templates and preview.** Ready-made messages (server upgrade, SBI downtime, urgent fix, fee deadline) fill the
+message, which can then be changed. A preview shows the banner as students will see it.
+
+**Portal announcement.** A banner on the public portal that does **not** pause payments, for news such as a fee
+deadline or a bank delay. Optional heading, information (blue) or important (amber) style, and optional start and
+end times. It is not mailed. `GET /api/system/maintenance` returns it as `announcement`.
 
 Audiences: **partner portal teams** and **University staff** (Contacts & mail page) and **students with open
 payments** (payment pending, or started in the last 6 hours; at most 500 per notice). Each person gets each
@@ -144,3 +172,16 @@ Without these settings everything works except sending: mails are recorded as `S
 | `admin_sessions` | Active sessions (token hash) | Until expiry |
 | `mail_log` | Each maintenance mail: recipient, notice, result | Permanently; student addresses are masked in the panel |
 | `maintenance_windows`, `notification_contacts`, `portal_settings` | Panel settings | Until changed |
+
+## 6. System log
+
+Admins see the newest application events (warnings and errors by default; "Everything" adds information events),
+with the most frequent warnings and errors of the last 24 hours, filters by level, event name and text, and
+details per event. It refreshes every 30 seconds.
+
+- Kept in the backend's memory only: the newest 2,000 events (`LOG_BUFFER_SIZE`, 100 to 10,000). The list
+  starts empty after a restart; the full log stays in PM2's log files on the server.
+- Fields that could hold personal data or secrets (names, email, mobile, roll numbers, addresses, keys, tokens,
+  passwords, payloads) are shown as `[hidden]`; long values are cut.
+- Common events carry a one-line explanation for whoever is on duty (for example, an SBI status word the portal
+  does not know).

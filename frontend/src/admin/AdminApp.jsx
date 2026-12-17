@@ -2,18 +2,15 @@ import React, { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { adminApi, errorText } from "./adminApi";
 import { Overview, Payments, PaymentDetail, Reports, Traffic, Partners, scopeName } from "./pages";
-import { Maintenance, Contacts, Audit } from "./maintenancePages";
+import { Maintenance, Contacts } from "./maintenancePages";
+import { Audit, SystemLog } from "./logPages";
 import "./admin.css";
 
+// [path, label, role needed]; grouped in the side menu.
 const NAV = [
-  ["", "Overview"],
-  ["payments", "Payments"],
-  ["reports", "Reports"],
-  ["traffic", "API traffic"],
-  ["partners", "Partners"],
-  ["maintenance", "Maintenance"],
-  ["contacts", "Contacts & mail"],
-  ["audit", "Audit log", "admin"],
+  ["Payments", [["", "Overview"], ["payments", "Payments"], ["reports", "Reports"]]],
+  ["Monitoring", [["traffic", "API traffic"], ["partners", "Partners"], ["logs", "System log", "admin"], ["audit", "Audit log", "admin"]]],
+  ["Portal", [["maintenance", "Maintenance & notices"], ["contacts", "Contacts & mail"]]],
 ];
 
 /** /admin — University payment administration. Sign-in: password + authenticator code. */
@@ -44,7 +41,8 @@ export default function AdminApp() {
   const signOut = () => adminApi.logout().finally(() => setUser(null));
   // Team accounts (e.g. the Special Supplementary team) see only their own payments, read only.
   const scoped = Boolean(user.payment_scope);
-  const nav = scoped ? NAV.filter(([path]) => path === "payments") : NAV.filter(([, , role]) => !role || role === user.role);
+  const nav = NAV.map(([group, items]) => [group, items.filter(([path, , role]) => (scoped ? path === "payments" : !role || role === user.role))])
+    .filter(([, items]) => items.length);
   return (
     <div className="adm-shell">
       <header className="adm-top">
@@ -54,8 +52,11 @@ export default function AdminApp() {
           <button type="button" className="adm-btn adm-btn-quiet" onClick={signOut}>Sign out</button></span>
       </header>
       <nav className={`adm-nav${menu ? " open" : ""}`} aria-label="Admin sections" onClick={() => setMenu(false)}>
-        {nav.map(([path, label]) => (
-          <NavLink key={path} to={`/admin/${path}`} end={!path}>{label}</NavLink>
+        {nav.map(([group, items]) => (
+          <div key={group} className="adm-nav-group">
+            {!scoped && <span className="adm-nav-title">{group}</span>}
+            {items.map(([path, label]) => <NavLink key={path} to={`/admin/${path}`} end={!path}>{label}</NavLink>)}
+          </div>
         ))}
         <a href="/" className="adm-nav-foot">Open the public portal ↗</a>
       </nav>
@@ -77,6 +78,7 @@ export default function AdminApp() {
           <Route path="maintenance" element={<Maintenance user={user} />} />
           <Route path="contacts" element={<Contacts user={user} />} />
           {user.role === "admin" && <Route path="audit" element={<Audit />} />}
+          {user.role === "admin" && <Route path="logs" element={<SystemLog />} />}
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
         )}

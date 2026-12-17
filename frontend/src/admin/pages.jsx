@@ -100,63 +100,158 @@ function StatusGuide() {
   );
 }
 
+const SOURCES = [["NONE", "This portal's forms"], ["EXAMS", "EXAMS"], ["SPLSUPPLE", "SPLSUPPLE"], ["CPDFCI", "CPDFCI"]];
+const MODES = { UPI: "UPI", NB: "Net banking", DC: "Debit card", CC: "Credit card", NONE: "Not paid yet" };
+const SORT_NAMES = [["newest", "Newest first"], ["oldest", "Oldest first"], ["amount_desc", "Highest amount"], ["amount_asc", "Lowest amount"]];
+const FILTER_KEYS = ["status", "stage", "category", "partner", "mode", "min", "max", "q"];
+
+// Date presets in India time: [label, from, to].
+function presets() {
+  const today = istDate(0);
+  const [y, m] = today.split("-").map(Number);
+  const first = (yy, mm) => `${yy}-${String(mm).padStart(2, "0")}-01`;
+  const lastOf = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
+  const pm = m === 1 ? [y - 1, 12] : [y, m - 1];
+  return [["Today", today, today], ["7 days", istDate(-6), today], ["30 days", istDate(-29), today], ["90 days", istDate(-89), today],
+    ["This month", first(y, m), today], ["Last month", first(...pm), lastOf(...pm)]];
+}
+
+/** Copies text to the clipboard; shows "Copied" for a moment. */
+export function Copy({ text, title = "Copy" }) {
+  const [done, setDone] = useState(false);
+  if (!text) return null;
+  const copy = async e => {
+    e.preventDefault(); e.stopPropagation();
+    try { await navigator.clipboard.writeText(text); } catch {
+      const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+    }
+    setDone(true); setTimeout(() => setDone(false), 1200);
+  };
+  return <button type="button" className="adm-copy" onClick={copy} title={title} aria-label={`${title}: ${text}`}>{done ? "Copied" : "Copy"}</button>;
+}
+
 export function Payments({ user }) {
   const scope = user?.payment_scope;
   const [params, setParams] = useSearchParams();
-  const filters = { from: params.get("from") || istDate(-29), to: params.get("to") || istDate(0), status: params.get("status") || "", stage: params.get("stage") || "", category: params.get("category") || "", partner: params.get("partner") || "", q: params.get("q") || "", page: params.get("page") || "1" };
-  const query = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+  const get = k => params.get(k) || "";
+  const filters = { from: get("from") || istDate(-29), to: get("to") || istDate(0), status: get("status"), stage: get("stage"), category: get("category"),
+    partner: get("partner"), mode: get("mode"), min: get("min"), max: get("max"), q: get("q"), sort: get("sort") || "newest", size: get("size") || "25", page: get("page") || "1" };
+  const query = Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && !(k === "sort" && v === "newest") && !(k === "size" && v === "25")));
   const state = useAdminData(() => adminApi.payments(query), [params.toString()]);
-  const [q, setQ] = useState(filters.q);
-  const update = (k, v) => { const next = new URLSearchParams(params); v ? next.set(k, v) : next.delete(k); if (k !== "page") next.delete("page"); setParams(next); };
+  const [form, setForm] = useState({ q: filters.q, min: filters.min, max: filters.max });
+  const [more, setMore] = useState(Boolean(filters.min || filters.max || filters.sort !== "newest" || filters.mode));
+  const set = (changes) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); }
+    if (!("page" in changes)) next.delete("page");
+    setParams(next);
+  };
+  const clearAll = () => { setForm({ q: "", min: "", max: "" }); setParams(new URLSearchParams(filters.from === istDate(-29) && filters.to === istDate(0) ? {} : { from: filters.from, to: filters.to })); };
   const d = state.data;
+  const choices = d?.choices || { categories: [], modes: [] };
+  const active = FILTER_KEYS.filter(k => filters[k]);
+  const chipText = k => ({
+    status: `Status: ${label(filters.status)}`, stage: `Clearance: ${filters.stage === "UNSETTLED" ? "not settled yet" : STAGES.find(x => x[0] === filters.stage)?.[1] || filters.stage}`,
+    category: `Category: ${label(filters.category)}`, partner: `Source: ${SOURCES.find(x => x[0] === filters.partner)?.[1] || filters.partner}`,
+    mode: `Pay mode: ${MODES[filters.mode] || filters.mode}`, min: `From ${inr(filters.min)}`, max: `Up to ${inr(filters.max)}`, q: `Search: "${filters.q}"`,
+  })[k];
+  const csv = extra => adminApi.paymentsCsvUrl(Object.fromEntries(Object.entries({ ...query, ...extra }).filter(([k, v]) => v && !["page", "size"].includes(k))));
+  const canCsv = scope || user?.role === "admin";
+  const sum = d?.summary || {};
+  const count = (...st) => st.reduce((a, x) => a + (sum[x]?.count || 0), 0);
+  const pages = d ? Math.max(1, Math.ceil(d.total / d.size)) : 1;
   return (
     <>
       <PageHead title={scope ? `${scopeName(scope)} payments` : "Payments"}>
-        {scope && <a className="adm-btn" href={adminApi.paymentsCsvUrl({ from: filters.from, to: filters.to, status: "SUCCESS" })}>Download completed (CSV)</a>}
-        {scope && <a className="adm-btn adm-btn-quiet" href={adminApi.paymentsCsvUrl({ from: filters.from, to: filters.to, ...(filters.status ? { status: filters.status } : {}) })}>Download list (CSV)</a>}
+        {canCsv && <a className="adm-btn" href={csv({})} title="Everything matching the filters below">Download (CSV)</a>}
+        {canCsv && filters.status !== "SUCCESS" && <a className="adm-btn adm-btn-quiet" href={csv({ status: "SUCCESS" })}>Paid only (CSV)</a>}
+        <button type="button" className="adm-btn adm-btn-quiet" onClick={state.reload}>Refresh</button>
       </PageHead>
       {scope && <StatusGuide />}
-      <div className="adm-filters">
-        <label>From<input type="date" value={filters.from} max={filters.to} onChange={e => update("from", e.target.value)} /></label>
-        <label>To<input type="date" value={filters.to} min={filters.from} onChange={e => update("to", e.target.value)} /></label>
-        <label>Status<select value={filters.status} onChange={e => update("status", e.target.value)}><option value="">All</option>{STATUSES.map(s => <option key={s} value={s}>{label(s)}</option>)}</select></label>
-        <label>Clearance<select value={filters.stage} onChange={e => update("stage", e.target.value)}><option value="">All</option><option value="UNSETTLED">Paid, not settled yet</option>{STAGES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
-        {!scope && <label>Source<select value={filters.partner} onChange={e => update("partner", e.target.value)}><option value="">All</option><option value="NONE">This portal's forms</option><option value="EXAMS">EXAMS</option><option value="SPLSUPPLE">SPLSUPPLE</option><option value="CPDFCI">CPDFCI</option></select></label>}
-        <form onSubmit={e => { e.preventDefault(); update("q", q.trim()); }} className="adm-search">
-          <label>Search<input value={q} onChange={e => setQ(e.target.value)} placeholder="Order no., ATRN, roll, name, application no." /></label>
-          <button type="submit" className="adm-btn">Search</button>
-        </form>
-      </div>
+      <section className="adm-card adm-filter-card" aria-label="Filters">
+        <div className="adm-filter-row">
+          <div className="adm-chips" role="group" aria-label="Date range">
+            {presets().map(([name, from, to]) => {
+              const on = filters.from === from && filters.to === to;
+              return <button key={name} type="button" className={`adm-chip${on ? " on" : ""}`} aria-pressed={on} onClick={() => set({ from, to })}>{name}</button>;
+            })}
+          </div>
+          <label>From<input type="date" value={filters.from} max={filters.to} onChange={e => set({ from: e.target.value })} /></label>
+          <label>To<input type="date" value={filters.to} min={filters.from} onChange={e => set({ to: e.target.value })} /></label>
+        </div>
+        <div className="adm-filter-row">
+          <label>Status<select value={filters.status} onChange={e => set({ status: e.target.value })}><option value="">All</option>{STATUSES.map(x => <option key={x} value={x}>{label(x)}</option>)}</select></label>
+          <label>Clearance (SBI)<select value={filters.stage} onChange={e => set({ stage: e.target.value })}><option value="">All</option><option value="UNSETTLED">Paid, not settled yet</option>{STAGES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
+          {!scope && <label>Category<select value={filters.category} onChange={e => set({ category: e.target.value })}><option value="">All</option>{[...new Set([...choices.categories, filters.category].filter(Boolean))].map(c => <option key={c} value={c}>{label(c)}</option>)}</select></label>}
+          {!scope && <label>Source<select value={filters.partner} onChange={e => set({ partner: e.target.value })}><option value="">All</option>{SOURCES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>}
+          <form className="adm-search" onSubmit={e => { e.preventDefault(); set({ q: form.q.trim() }); }}>
+            <label>Search<input type="search" value={form.q} onChange={e => setForm(f => ({ ...f, q: e.target.value }))} placeholder="Order no., ATRN, roll / application no., name" /></label>
+            <button type="submit" className="adm-btn">Search</button>
+          </form>
+        </div>
+        <button type="button" className="adm-link adm-more" aria-expanded={more} onClick={() => setMore(m => !m)}>{more ? "Fewer filters" : "More filters: pay mode, amount, sort"}</button>
+        {more && (
+          <form className="adm-filter-row" onSubmit={e => { e.preventDefault(); set({ min: form.min, max: form.max }); }}>
+            <label>Pay mode<select value={filters.mode} onChange={e => set({ mode: e.target.value })}><option value="">All</option>{[...new Set([...choices.modes, filters.mode].filter(x => x && x !== "NONE"))].map(m => <option key={m} value={m}>{MODES[m] || m}</option>)}<option value="NONE">{MODES.NONE}</option></select></label>
+            <label>Amount from (₹)<input type="number" min="0" step="0.01" inputMode="decimal" value={form.min} onChange={e => setForm(f => ({ ...f, min: e.target.value }))} className="adm-num-input" /></label>
+            <label>Amount up to (₹)<input type="number" min="0" step="0.01" inputMode="decimal" value={form.max} onChange={e => setForm(f => ({ ...f, max: e.target.value }))} className="adm-num-input" /></label>
+            <button type="submit" className="adm-btn adm-btn-quiet">Apply amounts</button>
+            <label>Sort<select value={filters.sort} onChange={e => set({ sort: e.target.value === "newest" ? "" : e.target.value })}>{SORT_NAMES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+            <label>Per page<select value={filters.size} onChange={e => set({ size: e.target.value === "25" ? "" : e.target.value })}>{["25", "50", "100"].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+          </form>
+        )}
+        {active.length > 0 && (
+          <div className="adm-active" aria-label="Active filters">
+            {active.map(k => <button key={k} type="button" className="adm-tag" onClick={() => { if (["q", "min", "max"].includes(k)) setForm(f => ({ ...f, [k]: "" })); set({ [k]: "" }); }} aria-label={`Remove ${chipText(k)}`}>{chipText(k)} <span aria-hidden="true">×</span></button>)}
+            <button type="button" className="adm-link" onClick={clearAll}>Clear all</button>
+          </div>
+        )}
+      </section>
+      {d && (
+        <div className="adm-summary" role="group" aria-label="Totals for these filters">
+          <button type="button" className={`adm-sum${!filters.status ? " on" : ""}`} onClick={() => set({ status: "" })}><span>All matching</span><strong>{num(d.total)}</strong><small>{d.from} to {d.to}</small></button>
+          <button type="button" className={`adm-sum good${filters.status === "SUCCESS" ? " on" : ""}`} onClick={() => set({ status: "SUCCESS" })}><span>Paid</span><strong>{inr(sum.SUCCESS?.amount)}</strong><small>{num(count("SUCCESS"))} payments</small></button>
+          <button type="button" className={`adm-sum warn${["PENDING", "INITIATED"].includes(filters.status) ? " on" : ""}`} onClick={() => set({ status: "PENDING" })}><span>Open</span><strong>{num(count("PENDING", "INITIATED"))}</strong><small>{num(count("PENDING"))} pending at SBI</small></button>
+          <button type="button" className={`adm-sum muted${["FAILED", "CANCELLED", "EXPIRED"].includes(filters.status) ? " on" : ""}`} onClick={() => set({ status: "FAILED" })}><span>Not completed</span><strong>{num(count("FAILED", "CANCELLED", "EXPIRED"))}</strong><small>failed, cancelled, expired</small></button>
+          {count("REFUNDED") > 0 && <button type="button" className={`adm-sum info${filters.status === "REFUNDED" ? " on" : ""}`} onClick={() => set({ status: "REFUNDED" })}><span>Refunded</span><strong>{inr(sum.REFUNDED?.amount)}</strong><small>{num(count("REFUNDED"))} payments</small></button>}
+        </div>
+      )}
       {!d ? <Loading state={state} /> : (
         <section className="adm-card">
-          <p className="adm-muted">{num(d.total)} payments from {d.from} to {d.to}. Email and mobile are masked.</p>
-          <div className="adm-table-wrap"><table className="adm-table">
-            <thead><tr><th>Created</th><th>Order no.</th><th>Name / roll</th><th>For</th><th>Source</th><th className="num">Amount</th><th>Status</th><th>ATRN</th></tr></thead>
+          <p className="adm-muted adm-small">{state.loading ? "Updating…" : `Showing ${num(d.rows.length ? (d.page - 1) * d.size + 1 : 0)}–${num((d.page - 1) * d.size + d.rows.length)} of ${num(d.total)}.`} Email and mobile are masked.</p>
+          {!d.rows.length ? <p className="adm-empty">No payments match these filters.{active.length > 0 && <> <button type="button" className="adm-link" onClick={clearAll}>Clear the filters</button></>}</p> : (
+          <div className="adm-table-wrap"><table className="adm-table adm-table-sticky">
+            <thead><tr><th>Created (IST)</th><th>Order no.</th><th>Name / roll</th><th>For</th><th>Source</th><th className="num">Amount</th><th>Status</th><th>Mode</th><th>ATRN</th></tr></thead>
             <tbody>{d.rows.map(r => (
               <tr key={r.merchantTxnId}>
-                <td>{when(r.createdAt)}</td>
-                <td><Link to={`/admin/payments/${r.merchantTxnId}`} className="adm-mono">{r.merchantTxnId}</Link></td>
+                <td className="adm-nowrap">{when(r.createdAt)}</td>
+                <td><Link to={`/admin/payments/${r.merchantTxnId}`} className="adm-mono">{r.merchantTxnId}</Link> <Copy text={r.merchantTxnId} title="Copy order no." /></td>
                 <td>{r.student_name}<br /><small className="adm-muted">{r.student_roll}</small></td>
                 <td>{label(r.payment_category)}<br /><small className="adm-muted">{label(r.payment_type)}</small></td>
                 <td>{r.partner_id || "Portal"}{r.partner_ref && <><br /><small className="adm-muted">{r.partner_ref}</small></>}</td>
                 <td className="num">{inr(r.amount)}</td>
                 <td><Status value={r.status} />{r.clearance ? <><br /><Clearance c={r.clearance} /></> : r.bank_stage && <><br /><small className="adm-muted">{r.bank_stage}</small></>}</td>
-                <td className="adm-mono">{r.bankTxnId || "—"}</td>
+                <td>{r.payment_mode ? MODES[r.payment_mode] || r.payment_mode : <span className="adm-muted">—</span>}</td>
+                <td className="adm-mono">{r.bankTxnId ? <>{r.bankTxnId} <Copy text={r.bankTxnId} title="Copy ATRN" /></> : "—"}</td>
               </tr>
             ))}</tbody>
-          </table></div>
-          {d.total > d.size && (
-            <div className="adm-pager">
-              <button type="button" className="adm-btn adm-btn-quiet" disabled={d.page <= 1} onClick={() => update("page", String(d.page - 1))}>← Newer</button>
-              <span>Page {d.page} of {Math.ceil(d.total / d.size)}</span>
-              <button type="button" className="adm-btn adm-btn-quiet" disabled={d.page * d.size >= d.total} onClick={() => update("page", String(d.page + 1))}>Older →</button>
-            </div>
+          </table></div>)}
+          {pages > 1 && (
+            <nav className="adm-pager" aria-label="Pages">
+              <button type="button" className="adm-btn adm-btn-quiet" disabled={d.page <= 1} onClick={() => set({ page: "" })}>« First</button>
+              <button type="button" className="adm-btn adm-btn-quiet" disabled={d.page <= 1} onClick={() => set({ page: String(d.page - 1) })}>← Previous</button>
+              <span>Page {d.page} of {pages}</span>
+              <button type="button" className="adm-btn adm-btn-quiet" disabled={d.page >= pages} onClick={() => set({ page: String(d.page + 1) })}>Next →</button>
+              <button type="button" className="adm-btn adm-btn-quiet" disabled={d.page >= pages} onClick={() => set({ page: String(pages) })}>Last »</button>
+            </nav>
           )}
         </section>
       )}
     </>
   );
 }
+
+const BY = { STUDENT: "Student (added to the fee)", UNIVERSITY: "University (not collected from the student)" };
 
 export function PaymentDetail({ user }) {
   const { id } = useParams();
@@ -168,14 +263,15 @@ export function PaymentDetail({ user }) {
     try { setCheck(await adminApi.verifyPayment(id)); state.reload(); } catch (err) { setCheck({ error: errorText(err) }); }
   };
   if (!state.data) return <><PageHead title="Payment" /><Loading state={state} /></>;
-  const { order: o, bank, clearance } = state.data;
+  const { order: o, bank, clearance, charges, settlement, history } = state.data;
   const rows = [
-    ["Order no.", <span className="adm-mono">{o.merchantTxnId}</span>], ["Status", <Status value={o.status} />],
-    ["Clearance (SBI)", clearance ? <><Clearance c={clearance} /> <small className="adm-muted">{clearance.note}</small></> : "—"],
-    ["SBI status", bank?.bankStatus ? `${bank.bankStatus}${bank.statusDescription ? ` · ${bank.statusDescription}` : ""}` : bank?.statusDescription || "—"],
-    ["Last checked with SBI", bank?.verifiedAt ? when(bank.verifiedAt) : "—"], ["Amount", inr(o.amount)],
-    ["ATRN (SBI reference)", o.bankTxnId || "—"], ["Pay mode", o.payment_mode || "—"], ["Category", `${label(o.payment_category)} · ${label(o.payment_type)}`],
-    ["Course", o.course || "—"], ["Remarks", o.remarks || "—"], ["Name", o.student_name], ["Roll / application no.", o.student_roll],
+    ["Order no.", <><span className="adm-mono">{o.merchantTxnId}</span> <Copy text={o.merchantTxnId} title="Copy order no." /></>], ["Status", <Status value={o.status} />],
+    ["Amount (fee)", inr(o.amount)],
+    ["ATRN (SBI reference)", o.bankTxnId ? <><span className="adm-mono">{o.bankTxnId}</span> <Copy text={o.bankTxnId} title="Copy ATRN" /></> : "—"],
+    ["Pay mode", o.payment_mode ? MODES[o.payment_mode] || o.payment_mode : "—"], ["Paid at (SBI)", bank?.transactionDate || "—"],
+    ["Category", `${label(o.payment_category)} · ${label(o.payment_type)}`],
+    ["Course", o.course || "—"], ["Remarks", o.remarks || "—"], ["Name", o.student_name],
+    ["Roll / application no.", o.student_roll ? <>{o.student_roll} <Link className="adm-small" to={`/admin/payments?q=${encodeURIComponent(o.student_roll)}&from=${istDate(-364)}`}>All their payments →</Link></> : "—"],
     ["Email", o.email || "—"], ["Mobile", o.mobile || "—"], ["College", [o.college_code, o.college_name].filter(Boolean).join(" · ") || "—"],
     ["Source", o.partner_id ? `${o.partner_id} · ${o.partner_ref}` : "This portal's form"], ["Created", when(o.createdAt)], ["Last change", when(o.updatedAt)],
   ];
@@ -183,22 +279,55 @@ export function PaymentDetail({ user }) {
     <>
       <PageHead title="Payment">
         <button type="button" className="adm-btn adm-btn-quiet" onClick={() => navigate(-1)}>← Back</button>
-        {user.role === "admin" && <button type="button" className="adm-btn" onClick={recheck} disabled={check?.busy}>{check?.busy ? "Asking SBI…" : "Re-check with SBI"}</button>}
+        {user.role === "admin" && !user.payment_scope && <button type="button" className="adm-btn" onClick={recheck} disabled={check?.busy}>{check?.busy ? "Asking SBI…" : "Re-check with SBI"}</button>}
       </PageHead>
       {check && !check.busy && (
         <div className={`adm-banner ${check.error ? "bad" : "info"}`} role="status">
           {check.error || (check.after === check.before
-            ? `SBI ${check.bankRecord ? "confirms" : "has no record of this order;"} status ${label(check.after)}.${check.error ? "" : ""}`
+            ? `SBI ${check.bankRecord ? "confirms" : "has no record of this order;"} status ${label(check.after)}.`
             : `Status changed from ${label(check.before)} to ${label(check.after)} per SBI.`)}
         </div>
       )}
       <div className="adm-grid2">
-        <section className="adm-card"><dl className="adm-dl">{rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl></section>
-        <section className="adm-card">
-          <h2>As reported by SBI</h2>
-          {bank ? <dl className="adm-dl">{Object.entries(bank).filter(([k]) => k !== "source").map(([k, v]) => <React.Fragment key={k}><dt>{label(k)}</dt><dd>{String(v ?? "—")}</dd></React.Fragment>)}</dl>
-            : <p className="adm-muted">No SBI verification stored yet.</p>}
-        </section>
+        <section className="adm-card"><h2>Order</h2><dl className="adm-dl">{rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl></section>
+        <div className="adm-stack">
+          {o.status === "SUCCESS" && (
+            <section className="adm-card">
+              <h2>Settlement {settlement?.settled ? <span className="adm-pill good">Settled</span> : <span className="adm-pill warn">Not settled yet</span>}</h2>
+              <dl className="adm-dl">
+                <dt>Clearance (SBI)</dt><dd>{clearance ? <><Clearance c={clearance} /> <small className="adm-muted">{clearance.note}</small></> : "Not checked yet"}</dd>
+                <dt>SBI status</dt><dd>{bank?.bankStatus ? `${bank.bankStatus}${bank.statusDescription ? ` · ${bank.statusDescription}` : ""}` : bank?.statusDescription || "—"}</dd>
+                <dt>Last checked with SBI</dt><dd>{bank?.verifiedAt ? when(bank.verifiedAt) : "—"}</dd>
+              </dl>
+              {!settlement?.settled && <p className="adm-muted adm-small">The portal asks SBI again once a day for 10 days, and partner status checks at most hourly.</p>}
+            </section>
+          )}
+          {charges && (
+            <section className="adm-card">
+              <h2>Charges (SBI ePay)</h2>
+              <dl className="adm-dl">
+                <dt>Fee</dt><dd>{inr(o.amount)}</dd>
+                <dt>Transaction charge</dt><dd>{inr(charges.transaction_charge)}</dd>
+                <dt>GST on charge</dt><dd>{inr(charges.gst_on_charge)}</dd>
+                <dt>Paid by</dt><dd>{charges.charges_paid_by ? BY[charges.charges_paid_by] : "No charge"}</dd>
+                <dt>Total paid by the student</dt><dd><strong>{inr(charges.total_paid)}</strong></dd>
+              </dl>
+            </section>
+          )}
+          <section className="adm-card">
+            <h2>As reported by SBI</h2>
+            {bank ? <dl className="adm-dl">{Object.entries(bank).filter(([k]) => k !== "source").map(([k, v]) => <React.Fragment key={k}><dt>{label(k)}</dt><dd>{String(v ?? "—")}</dd></React.Fragment>)}</dl>
+              : <p className="adm-muted">No SBI verification stored yet.</p>}
+          </section>
+          {history && (
+            <section className="adm-card">
+              <h2>Admin activity on this payment</h2>
+              {!history.length ? <p className="adm-muted">None yet.</p> : (
+                <ul className="adm-timeline">{history.map((h, i) => <li key={i}><span className="adm-muted adm-small">{when(h.createdAt)}</span> <strong>{h.username}</strong> {h.action === "payment.verify" ? `re-checked with SBI: ${h.detail.split(" ").slice(1).join(" ")}` : "viewed it"}</li>)}</ul>
+              )}
+            </section>
+          )}
+        </div>
       </div>
     </>
   );

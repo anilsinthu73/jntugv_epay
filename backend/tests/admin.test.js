@@ -50,7 +50,7 @@ let sessions;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  maintenance._setState({ manual: false, window: null, upcoming: [] });
+  maintenance._setState({ manual: false, window: null, upcoming: [], announcement: null });
   user = { id: 1, username: "registrar", role: "admin", display_name: "R", active: true, failed_attempts: 0, locked_until: null,
     password_hash: crypto.hashPassword(PASSWORD), totp_secret: crypto.sealSecret(SECRET), totp_last_step: 0, setup_required: false };
   user.update = jest.fn(async v => Object.assign(user, v));
@@ -247,6 +247,7 @@ describe("team accounts limited to one payment category", () => {
     ["get", "/api/admin/overview"], ["get", "/api/admin/reports"], ["get", "/api/admin/reports.csv"], ["get", "/api/admin/metrics"],
     ["get", "/api/admin/partners"], ["get", "/api/admin/maintenance"], ["get", "/api/admin/contacts"], ["get", "/api/admin/audit"],
     ["post", "/api/admin/payments/JNTUGVspl1/verify"], ["post", "/api/admin/maintenance"],
+    ["get", "/api/admin/logs"], ["get", "/api/admin/mail/log"], ["post", "/api/admin/maintenance/announcement"], ["put", "/api/admin/maintenance/windows/1"],
   ])("everything else is refused: %s %s", async (method, url) => {
     const cookie = await teamSession();
     const res = await request(app)[method](url).set("Cookie", cookie).set("X-Admin-Request", "1").send({});
@@ -407,6 +408,191 @@ describe("maintenance notices", () => {
     expect(cfg.from).toBe("JntugvEpay <support.epay@jntugv.edu.in>");
     expect(cfg.replyTo).toBe("support.epay@jntugv.edu.in");
     expect(mailer.config({})).toBeNull();
+  });
+});
+
+describe("payment filters", () => {
+  const ROW = { merchantTxnId: "JNTUGVa1", payment_category: "ADMISSION", status: "SUCCESS", amount: "1000.00", payment_mode: "UPI", email: "student@example.org", mobile: "9876543210",
+    gateway_response: JSON.stringify({ statusDescription: "Transaction Settled", serviceCharge: "0.00", gst: "0.00", verifiedAt: "2026-12-17T00:00:00Z" }) };
+
+  test("pay mode, amount range, sort and page size; totals cover every page; choices come from the data", async () => {
+    user.role = "viewer";
+    const cookie = cookieOf(await login());
+    db.Payment.findAndCountAll.mockResolvedValue({ rows: [ROW], count: 41 });
+    db.Payment.findAll
+      .mockResolvedValueOnce([{ status: "SUCCESS", n: "40", amount: "40000.00" }, { status: "FAILED", n: "1", amount: "500.00" }])
+      .mockResolvedValueOnce([{ c: "EXAMINATION" }, { c: "ADMISSION" }])
+      .mockResolvedValueOnce([{ m: "UPI" }, { m: "NB" }]);
+    const res = await request(app).get("/api/admin/payments?mode=UPI&min=500&max=5000&sort=amount_desc&size=50&q=21X").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    const call = db.Payment.findAndCountAll.mock.calls[0][0];
+    expect(call.where).toMatchObject({ payment_mode: "UPI" });
+    const { Op } = require("sequelize");
+    expect(call.where.amount).toEqual({ [Op.gte]: 500, [Op.lte]: 5000 });
+    expect(call.order).toEqual([["amount", "DESC"], ["createdAt", "DESC"]]);
+    expect(call.limit).toBe(50);
+    expect(res.body.summary).toEqual({ SUCCESS: { count: 40, amount: 40000 }, FAILED: { count: 1, amount: 500 } });
+    expect(res.body.choices).toEqual({ categories: ["ADMISSION", "EXAMINATION"], modes: ["NB", "UPI"] });
+    expect(res.body.rows[0].email).not.toBe(ROW.email);
+  });
+
+  test("bad filters are refused", async () => {
+    const cookie = cookieOf(await login());
+    for (const q of ["min=5000&max=10", "sort=random", "mode=up%20i", "size=1000"]) {
+      expect((await request(app).get(`/api/admin/payments?${q}`).set("Cookie", cookie)).status).toBe(400);
+    }
+  });
+
+  test("the CSV follows the filters and adds charges and settlement", async () => {
+    const cookie = cookieOf(await login());
+    db.Payment.findAll.mockResolvedValue([{ createdAt: new Date("2026-12-16T05:00:00Z"), merchantTxnId: "JNTUGVa1", bankTxnId: "A1", status: "SUCCESS", amount: "1.00",
+      payment_mode: "UPI", payment_category: "ADMISSION", payment_type: "x", course: null, partner_id: null, partner_ref: null, student_roll: "21X", student_name: "N", remarks: null,
+      gateway_response: JSON.stringify({ statusDescription: "Payment In Clearing", serviceCharge: "0.01", gst: "0.00" }) }]);
+    const res = await request(app).get("/api/admin/payments.csv?mode=UPI&min=1").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(db.Payment.findAll.mock.calls[0][0].where).toMatchObject({ payment_mode: "UPI" });
+    const [head, row] = res.text.replace(/^\uFEFF/, "").split("\r\n");
+    expect(head.split(",").slice(-5)).toEqual(["Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled"]);
+    expect(row.split(",").slice(-5)).toEqual(["0.01", "0.00", "STUDENT", "1.01", "No"]);
+    expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "report.export", detail: expect.stringMatching(/mode=UPI min=1$/) }));
+  });
+
+  test("payment detail shows charges, settlement and, to admins, who looked at or re-checked it", async () => {
+    const cookie = cookieOf(await login());
+    db.Payment.findOne.mockResolvedValue(ROW);
+    db.AdminAudit.findAll.mockResolvedValue([{ createdAt: new Date(), username: "registrar", action: "payment.verify", detail: "JNTUGVa1 SUCCESS -> SUCCESS" }]);
+    let res = await request(app).get("/api/admin/payments/JNTUGVa1").set("Cookie", cookie);
+    expect(res.body).toMatchObject({ charges: { total_paid: "1000.00" }, settlement: { settled: true, stage: "SETTLED" }, history: [{ action: "payment.verify" }] });
+    user.role = "viewer";
+    res = await request(app).get("/api/admin/payments/JNTUGVa1").set("Cookie", cookie);
+    expect(res.body.history).toBeUndefined();
+  });
+});
+
+describe("maintenance messages", () => {
+  const H = { "X-Admin-Request": "1" };
+  beforeEach(() => {
+    db.PortalSetting.upsert.mockResolvedValue();
+    db.MaintenanceWindow.findAll.mockResolvedValue([]);
+  });
+
+  test("the message can be changed while maintenance is on, keeping when and by whom it was switched on", async () => {
+    const cookie = cookieOf(await login());
+    maintenance._setState({ manual: true, manualMessage: "Old", manualSince: "2026-12-17T01:00:00.000Z", manualBy: "dmc" });
+    let stored;
+    db.PortalSetting.upsert.mockImplementation(async v => { stored = v; });
+    db.PortalSetting.findByPk.mockImplementation(async key => (key === "maintenance" && stored ? stored : null));
+    const res = await request(app).post("/api/admin/maintenance").set("Cookie", cookie).set(H).send({ on: true, message: "Back at 6 pm" });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(stored.value)).toMatchObject({ on: true, message: "Back at 6 pm", since: "2026-12-17T01:00:00.000Z", by: "dmc", editedBy: "registrar" });
+    expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "maintenance.message" }));
+  });
+
+  test("a portal announcement shows on the public site without closing payments", async () => {
+    const cookie = cookieOf(await login());
+    let stored = null;
+    db.PortalSetting.upsert.mockImplementation(async v => { stored = v; });
+    db.PortalSetting.findByPk.mockImplementation(async key => (key === "announcement" && stored ? stored : null));
+    expect((await request(app).post("/api/admin/maintenance/announcement").set("Cookie", cookie).set(H).send({ on: true, message: "short" })).status).toBe(400);
+    expect((await request(app).post("/api/admin/maintenance/announcement").set("Cookie", cookie).set(H)
+      .send({ on: true, message: "Fee payment closes on 31 December.", until: "2020-01-01T00:00:00Z" })).status).toBe(400);
+    const res = await request(app).post("/api/admin/maintenance/announcement").set("Cookie", cookie).set(H)
+      .send({ on: true, title: "Last date", message: "Fee payment closes on 31 December.", tone: "warning" });
+    expect(res.status).toBe(200);
+    const notice = (await request(app).get("/api/system/maintenance")).body;
+    expect(notice).toMatchObject({ active: false, announcement: { title: "Last date", message: "Fee payment closes on 31 December.", tone: "warning" } });
+    expect((await request(app).post("/api/payment/initiate").send({})).body.code).not.toBe("MAINTENANCE");
+    await request(app).post("/api/admin/maintenance/announcement").set("Cookie", cookie).set(H).send({ on: false });
+    expect((await request(app).get("/api/system/maintenance")).body.announcement).toBeNull();
+    expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "announcement.off" }));
+  });
+
+  test("a scheduled window can be changed; a new start recomputes reminders; an update can be mailed", async () => {
+    const cookie = cookieOf(await login());
+    const day = 86400000, now = Date.now();
+    const win = { id: 4, title: "Upgrade", message: "Payments paused for an upgrade.", audiences: "STAFF", reminders: "1440,60", status: "SCHEDULED",
+      notices_sent: JSON.stringify(["announce", "remind-1440"]), starts_at: new Date(now + 2 * day), ends_at: new Date(now + 2 * day + 3600000) };
+    db.MaintenanceWindow.findByPk.mockImplementation(async () => ({ ...win }));
+    db.MaintenanceWindow.count.mockResolvedValue(0);
+    db.MaintenanceWindow.update.mockImplementation(async v => Object.assign(win, v));
+    db.NotificationContact.findAll.mockResolvedValue([{ group_name: "STAFF", email: "staff@jntugv.edu.in" }]);
+    db.MailLog.findAll.mockResolvedValue([]);
+    db.MailLog.create.mockResolvedValue({});
+    const starts = new Date(now + 3 * day), ends = new Date(now + 3 * day + 7200000);
+    const res = await request(app).put("/api/admin/maintenance/windows/4").set("Cookie", cookie).set(H)
+      .send({ message: "Payments paused for a database upgrade.", starts_at: starts, ends_at: ends, notify: true });
+    expect(res.status).toBe(200);
+    expect(win.message).toBe("Payments paused for a database upgrade.");
+    expect(JSON.parse(win.notices_sent)).toEqual(["announce", "update-1"]); // reminders worked out again from the new start
+    expect(db.MailLog.create).toHaveBeenCalledWith(expect.objectContaining({ notice: "update-1", recipient: "staff@jntugv.edu.in" }));
+    const mail = maintenance.compose(win, "update-1");
+    expect(mail.subject).toBe("[JntugvEpay] Maintenance updated: Upgrade");
+    expect(mail.text).toMatch(/will now be paused from/);
+    expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "maintenance.window.update" }));
+  });
+
+  test("a running window keeps its start; the end can move; overlaps and past ends are refused", async () => {
+    const cookie = cookieOf(await login());
+    const now = Date.now();
+    const win = { id: 5, title: "Upgrade", message: "Payments paused for an upgrade.", audiences: "STAFF", reminders: "60", status: "ACTIVE",
+      notices_sent: JSON.stringify(["announce", "start"]), starts_at: new Date(now - 3600000), ends_at: new Date(now + 3600000) };
+    db.MaintenanceWindow.findByPk.mockImplementation(async () => ({ ...win }));
+    db.MaintenanceWindow.update.mockImplementation(async v => Object.assign(win, v));
+    db.MaintenanceWindow.count.mockResolvedValue(0);
+    const put = body => request(app).put("/api/admin/maintenance/windows/5").set("Cookie", cookie).set(H).send(body);
+    expect((await put({ starts_at: new Date(now + 3600000) })).status).toBe(400);
+    expect((await put({ ends_at: new Date(now - 60000) })).status).toBe(400);
+    db.MaintenanceWindow.count.mockResolvedValueOnce(1);
+    expect((await put({ ends_at: new Date(now + 7200000) })).body.error).toMatch(/overlaps/);
+    const ok = await put({ ends_at: new Date(now + 7200000) });
+    expect(ok.status).toBe(200);
+    expect(new Date(win.ends_at).getTime()).toBe(now + 7200000);
+    expect(db.MailLog.create).not.toHaveBeenCalled();
+    db.MaintenanceWindow.findByPk.mockResolvedValueOnce({ ...win, status: "COMPLETED" });
+    expect((await put({ title: "Late" })).status).toBe(404);
+  });
+});
+
+describe("logs", () => {
+  test("audit log: filters, paging and CSV; admins only", async () => {
+    const cookie = cookieOf(await login());
+    db.AdminAudit.findAndCountAll.mockResolvedValue({ rows: [{ id: 1, createdAt: new Date(), username: "registrar", action: "maintenance.on", detail: "=cmd", ip: "10.0.0.1" }], count: 1 });
+    db.AdminAudit.findAll.mockResolvedValueOnce([{ u: "registrar" }]).mockResolvedValueOnce([{ action: "maintenance.on", n: "3" }]);
+    const res = await request(app).get("/api/admin/audit?user=registrar&action=maintenance.&from=2026-12-01&to=2026-12-17&page=2&size=20").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    const call = db.AdminAudit.findAndCountAll.mock.calls[0][0];
+    expect(call.where.username).toBe("registrar");
+    expect(call.offset).toBe(20);
+    expect(res.body).toMatchObject({ total: 1, users: ["registrar"], actions: [{ action: "maintenance.on", count: 3 }] });
+    db.AdminAudit.findAll.mockResolvedValueOnce([{ createdAt: new Date("2026-12-17T00:00:00Z"), username: "registrar", action: "x", detail: "=cmd", ip: "10.0.0.1" }]);
+    const csv = await request(app).get("/api/admin/audit?format=csv").set("Cookie", cookie);
+    expect(csv.text.split("\r\n")[1]).toBe("2026-12-17 05:30:00,registrar,x,'=cmd,10.0.0.1");
+    user.role = "viewer";
+    expect((await request(app).get("/api/admin/audit").set("Cookie", cookie)).status).toBe(403);
+  });
+
+  test("mail log: filters and masked student addresses", async () => {
+    const cookie = cookieOf(await login());
+    db.MailLog.findAndCountAll.mockResolvedValue({ rows: [{ id: 1, notice: "announce", audience: "STUDENT", recipient: "student@example.org", status: "FAILED" }], count: 1 });
+    db.MailLog.findAll.mockResolvedValue([{ status: "FAILED", n: "1" }]);
+    const res = await request(app).get("/api/admin/mail/log?status=FAILED&audience=STUDENT&notice=remind-").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(db.MailLog.findAndCountAll.mock.calls[0][0].where).toMatchObject({ status: "FAILED", audience: "STUDENT" });
+    expect(res.body.log[0].recipient).not.toBe("student@example.org");
+    expect(res.body.totals).toEqual({ FAILED: 1 });
+  });
+
+  test("system log: recent events with personal fields hidden; admins only", async () => {
+    const logger = require("../src/utils/logger");
+    logger.warn("test.event_for_admin_log", { errorName: "Boom", email: "someone@example.org", student_name: "Name", status: "PENDING" });
+    const cookie = cookieOf(await login());
+    const res = await request(app).get("/api/admin/logs?level=warn&event=test.").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(res.body.events[0]).toMatchObject({ level: "warn", event: "test.event_for_admin_log",
+      meta: { errorName: "Boom", email: "[hidden]", student_name: "[hidden]", status: "PENDING" } });
+    expect(res.body.summary.counts.warn).toBeGreaterThan(0);
+    user.role = "viewer";
+    expect((await request(app).get("/api/admin/logs").set("Cookie", cookie)).status).toBe(403);
   });
 });
 

@@ -2,6 +2,26 @@
 
 All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The production branch is `main`; test production is `dev_v2`.
 
+## Unreleased
+
+### Admin panel
+- Side menu grouped into Payments, Monitoring and Portal.
+- Payments: date presets, pay mode, amount range, category list from the data, sort, page size, removable filter
+  chips, totals for the whole filter, copy buttons for order no. and ATRN, and CSV of exactly what is filtered
+  (now with SBI charge, GST, total paid and settled).
+- Payment page: settlement and SBI stage, SBI charges and total paid, admin activity on the payment.
+- Maintenance & notices: change a scheduled or running window (with an optional update mail), change the
+  message while maintenance is on, message templates, a preview of the student banner.
+- Portal announcement: a banner on the public portal that does not pause payments.
+- Audit log: filters by person, action, dates and text, paging, CSV.
+- Mail log: filters by result, audience, notice, window, dates and address, paging.
+- System log (admins): recent warnings and errors with personal fields hidden.
+
+### Partners
+- `settlement` in the status check and the signed result: whether SBI has settled a paid order; unsettled orders
+  are re-checked with SBI at most once an hour per order on a status call.
+- SBI transaction charge, GST, who paid it, total paid, pay mode and payment time in the result and status check.
+
 ## 1.5.3 (16 Dec 2026)
 
 ### Deployment
