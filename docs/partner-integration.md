@@ -265,6 +265,7 @@ Decrypt and verify it as a reply, with `purpose: "result"` (valid 15 minutes). I
 | `total_charges` | `transaction_charge` + `gst_on_charge` |
 | `charges_paid_by` | `STUDENT` (added to what the student paid), `UNIVERSITY` (borne by the University: UPI ₹5 above ₹2,000), or `null` (no charge) |
 | `total_paid` | What the student paid in all: `amount` + `total_charges` when `charges_paid_by` is `STUDENT`, otherwise `amount` |
+| `settlement` | Whether SBI has settled the money to the University's account; `null` unless `status` is `SUCCESS`. See "Settlement" in section 6. |
 
 **Printing your receipt.** Show the fee (`amount`), the transaction charge and GST, and the total paid (`total_paid`),
 with `atrn` and `paid_at`. SBI charges depend on how the student paid: plain UPI up to ₹2,000 and RuPay debit cards are
@@ -286,12 +287,51 @@ The encrypted reply's `data`:
 { "merchantTxnId": "JNTUGV0123456789abcdef01234567", "partner_ref": "EXM-2026-000123", "status": "SUCCESS",
   "amount": "250.00", "atrn": "1234567890123", "bank_reference": "987654321098", "payment_mode": "UPI",
   "paid_at": "2026-12-14 15:35:00", "transaction_charge": "0.00", "gst_on_charge": "0.00", "total_charges": "0.00",
-  "charges_paid_by": null, "total_paid": "250.00", "updated_at": "2026-12-14T10:05:00.000Z" }
+  "charges_paid_by": null, "total_paid": "250.00",
+  "settlement": { "settled": false, "stage": "CLEARING", "label": "In clearing",
+                  "bank_description": "Payment In Clearing", "last_checked_at": "2026-12-15T21:30:00.000Z" },
+  "updated_at": "2026-12-15T21:30:00.000Z" }
 ```
 
 The charge fields mean the same as in the result (section 5). `atrn` is SBI ePay's transaction reference: store it and use it to verify or reconcile the payment with SBI ePay.
 `bank_reference` is only the payer's bank's own number (UPI / NEFT / card reference), not a verification number. Open
 orders are re-checked with SBI on each call. Use it when the student never comes back, and in a daily reconciliation job.
+
+### Settlement
+
+`settlement` tells you whether SBI has settled the payment to the University's bank account. It is `null` unless
+`status` is `SUCCESS`. The same order once SBI has paid it out:
+
+```json
+"settlement": { "settled": true, "stage": "PAID_OUT", "label": "Paid out",
+                "bank_description": "Transaction Paid Out", "last_checked_at": "2026-12-17T21:30:00.000Z" }
+```
+
+| `stage` | `settled` | Meaning |
+|---|---|---|
+| `SUCCESSFUL` | `false` | Paid; SBI has not started clearing it yet |
+| `CLEARING` | `false` | In SBI's clearing (normally 1 to 3 working days) |
+| `HOLD` | `false` | Held by SBI for a risk check; the University takes it up with SBI |
+| `SIGHTED` | `false` | Matched by SBI in reconciliation |
+| `SETTLED` | `true` | Settled by SBI |
+| `PAID_OUT` | `true` | Paid out to the University's account |
+| `OTHER` | `false` | A stage SBI has not described to us; `label` carries SBI's words |
+| `null` | `false` | SBI has given no stage yet |
+
+`bank_description` is SBI's own wording; `last_checked_at` is when this portal last asked SBI. The portal asks SBI
+about every unsettled paid order once a day for 10 days, and again on your status call when the last check is more
+than an hour old. Calling more often than hourly returns the same answer.
+
+**How to use it:**
+
+1. **Confirm the application when `status` is `SUCCESS`.** The payment has already been verified with SBI by ATRN,
+   order and amount. Do not wait for `settled`: settlement takes working days and is the University's reconciliation
+   with SBI, not proof that the student paid.
+2. **Record the settlement for your books.** A daily job may call this endpoint for paid orders whose `settled` is
+   `false` and store the stage when it turns `true`.
+3. **Withdraw the confirmation only when `status` becomes `REFUNDED`** (SBI reversed the payment); ask the student
+   to pay again. A `HOLD` stage or a slow settlement does not change the application: the University handles it with
+   SBI and tells you if anything is needed.
 
 ## Example (Python, `pip install jwcrypto requests`)
 

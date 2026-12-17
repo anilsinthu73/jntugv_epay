@@ -237,7 +237,7 @@ function allowedReturnUrl(partner, value) {
 /**
  * Return URL with the verified result: `?result=<JWE>`. The browser cannot read or change it.
  * Decrypted and verified, it holds { purpose: "result", data: { merchantTxnId, partner_ref, status, amount, atrn,
- * payment_mode, paid_at, transaction_charge, gst_on_charge, total_charges, charges_paid_by, total_paid } }.
+ * payment_mode, paid_at, transaction_charge, gst_on_charge, total_charges, charges_paid_by, total_paid, settlement } }.
  * atrn = SBI ePay's transaction reference (ATRN), the number that verifies the payment with SBI ePay.
  */
 async function resultUrl(partner, returnUrl, result, now = Date.now()) {
@@ -252,6 +252,7 @@ async function resultUrl(partner, returnUrl, result, now = Date.now()) {
     payment_mode: result.paymentMode || null,
     paid_at: result.paidAt || null,
     ...(result.charges || {}),
+    settlement: result.settlement || null,
     ...(result.test ? { test: true } : {}), // a Rs.1-10 test payment: never mark a real application paid
   };
   const url = new URL(returnUrl);

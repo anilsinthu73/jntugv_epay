@@ -11,7 +11,21 @@ const { issueCheckoutToken, readCheckoutToken } = require("../utils/checkoutToke
 const { openServices } = require("../config/services");
 const testMode = require("../utils/partnerTestMode");
 
-const { paymentCharges, paidAt } = require("../utils/charges");
+const { paymentCharges, paidAt, settlementOf } = require("../utils/charges");
+
+// A partner's status call re-asks SBI about a paid order that is not settled yet, at most once per order
+// in this many minutes (PARTNER_SETTLEMENT_RECHECK_MINUTES, default 60), so partner polling never floods SBI.
+const settlementRecheckMs = () => {
+  const minutes = Number(process.env.PARTNER_SETTLEMENT_RECHECK_MINUTES);
+  return (Number.isFinite(minutes) && minutes > 0 ? minutes : 60) * 60000;
+};
+
+function settlementDue(order) {
+  const settlement = settlementOf(order);
+  if (!settlement || settlement.settled) return false;
+  const last = Date.parse(settlement.last_checked_at || order.updatedAt || 0);
+  return !Number.isFinite(last) || Date.now() - last >= settlementRecheckMs();
+}
 
 function bankReference(gatewayResponse) {
   try {
@@ -185,6 +199,7 @@ const partnerResult = order => ({
   merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
   status: order.status, amount: order.amount, atrn: order.bankTxnId, test: testMode.isTestOrder(order.remarks),
   paymentMode: order.payment_mode, paidAt: paidAt(order), charges: paymentCharges(order),
+  settlement: settlementOf(order),
 });
 
 // Where the student's browser goes once an order is settled: the partner's return_url with a signed
@@ -217,6 +232,13 @@ exports.partnerStatus = async (req, res) => {
       await paymentService.verifyTransactionWithBank(id).catch(err =>
         logger.warn("partner.status.bank_check_failed", { errorName: err.name, errorCode: err.code }));
       order = await paymentService.getPartnerOrder(id);
+    } else if (settlementDue(order)) {
+      // Paid, not settled yet: ask SBI for the current clearance stage (throttled per order).
+      const checked = await paymentService.verifyTransactionWithBank(id).catch(err => {
+        logger.warn("partner.status.settlement_check_failed", { errorName: err.name, errorCode: err.code });
+        return null;
+      });
+      if (checked) order = (await paymentService.getPartnerOrder(id)) || order;
     }
     return partnerReply(res, partner, 200, {
       merchantTxnId: order.merchantTxnId,
@@ -232,6 +254,9 @@ exports.partnerStatus = async (req, res) => {
       paid_at: paidAt(order), // SBI's transaction date, India time
       // SBI ePay transaction charge, GST on it, who bore it, and what the student paid in all (for the receipt).
       ...paymentCharges(order),
+      // Has SBI settled the money to the University's account? null unless SUCCESS. Not a condition for
+      // confirming the application: confirm on status SUCCESS, withdraw only on REFUNDED.
+      settlement: settlementOf(order),
       updated_at: order.updatedAt,
     });
   } catch (err) {

@@ -61,6 +61,7 @@ A background job in the payment server, one run at a time:
 | `PAYMENT_PENDING_RECHECK_DAYS` | 7 | `PENDING` orders are re-checked with SBI until this age |
 | `PAYMENT_CLEARANCE_DAYS` | 10 | Paid orders not yet settled are followed with SBI until this age; `off` stops it |
 | `PAYMENT_CLEARANCE_RECHECK_HOURS` | 24 | How often one paid, unsettled order is re-checked |
+| `PARTNER_SETTLEMENT_RECHECK_MINUTES` | 60 | A partner's status call re-checks a paid, unsettled order with SBI at most this often |
 | `ABANDONED_ORDER_RETENTION_DAYS` | not set | Deletion of abandoned orders (section 4); not set = keep |
 
 Each run:
@@ -70,7 +71,9 @@ Each run:
    needing manual reconciliation with SBI; they are never closed automatically.
 3. `SUCCESS` orders that SBI has not settled yet (Payment Successful, Payment In Clearing, Transaction Hold,
    Payment Sighted) are re-checked once a day until settled (Transaction Settled or Paid Out) or 10 days old.
-   The status stays `SUCCESS`; only the stored SBI stage changes, and the admin panel shows it.
+   The status stays `SUCCESS`; only the stored SBI stage changes, and the admin panel shows it. Partner portals
+   see it as `settlement` in their result and status check, and confirm the application on `SUCCESS` without
+   waiting for settlement ([partner integration](partner-integration.md), section 6).
 4. If SBI cannot be reached, the order is left as it is and tried again an hour later.
 
 SBI status words: `SUCCESS` (also `PAID`) → `SUCCESS`; `FAIL` → `FAILED`; `ABORT` → `CANCELLED`; `PENDING` →

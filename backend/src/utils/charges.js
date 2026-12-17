@@ -7,6 +7,8 @@
 //     paid by the student on top of the fee.
 // Amounts are strings with 2 decimals, like `amount` in the partner messages.
 
+const { clearanceOf } = require("./sbiStatus");
+
 const money = n => (Math.round(Number(n) * 100) / 100).toFixed(2);
 
 function bankDetails(gatewayResponse) {
@@ -36,4 +38,22 @@ function paidAt(order) {
   return value && value !== "NA" ? String(value) : null;
 }
 
-module.exports = { paymentCharges, paidAt };
+/**
+ * Whether SBI has settled a paid order to the University's account, from SBI's last status description.
+ * Only SUCCESS orders have one (null otherwise). Partners confirm the application on status SUCCESS;
+ * this is for their records and reconciliation, never a condition for confirming it.
+ */
+function settlementOf(order) {
+  if (order.status !== "SUCCESS") return null;
+  const bank = bankDetails(order.gateway_response);
+  const stage = clearanceOf(order.status, bank.statusDescription);
+  return {
+    settled: Boolean(stage?.done),
+    stage: stage?.key || null,          // SUCCESSFUL, CLEARING, HOLD, SIGHTED, SETTLED, PAID_OUT or OTHER
+    label: stage?.label || null,
+    bank_description: stage?.description || null, // SBI's own words
+    last_checked_at: bank.verifiedAt || null,     // when the portal last asked SBI
+  };
+}
+
+module.exports = { paymentCharges, paidAt, settlementOf };
