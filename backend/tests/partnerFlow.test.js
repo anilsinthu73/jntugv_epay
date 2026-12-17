@@ -245,6 +245,7 @@ describe("return to the partner", () => {
     service.getPartnerOrder.mockResolvedValue({
       merchantTxnId: ORDER, partner_id: "EXAMS", partner_ref: "EXM-2026-000123",
       partner_return_url: "https://exams.example.org/payment/result", amount: "250.00", status: "SUCCESS", bankTxnId: "5386708540212",
+      payment_mode: "NB", gateway_response: JSON.stringify({ serviceCharge: "15.00", gst: "2.70", transactionDate: "2026-12-16 10:28:15" }),
     });
     const res = await request(app).post("/api/payment/success").type("form").send({ encData: "x" });
     expect(res.status).toBe(303);
@@ -254,7 +255,9 @@ describe("return to the partner", () => {
     expect(res.headers.location).not.toContain(ORDER);
     const { claims } = await openReply(url.searchParams.get("result"));
     expect(claims).toMatchObject({ iss: "pay.jntugv.edu.in", aud: "EXAMS", purpose: "result" });
-    expect(claims.data).toEqual({ merchantTxnId: ORDER, partner_ref: "EXM-2026-000123", status: "SUCCESS", amount: "250.00", atrn: "5386708540212" });
+    expect(claims.data).toEqual({ merchantTxnId: ORDER, partner_ref: "EXM-2026-000123", status: "SUCCESS", amount: "250.00", atrn: "5386708540212",
+      payment_mode: "NB", paid_at: "2026-12-16 10:28:15",
+      transaction_charge: "15.00", gst_on_charge: "2.70", total_charges: "17.70", charges_paid_by: "STUDENT", total_paid: "267.70" });
   });
 
   test("cancel on the payment page closes the order and returns a signed CANCELLED result", async () => {
@@ -307,6 +310,23 @@ describe("partner status", () => {
     expect(res.status).toBe(200);
     expect(service.verifyTransactionWithBank).toHaveBeenCalledWith(ORDER);
     expect(res.body).toMatchObject({ status: "SUCCESS", amount: "250.00", atrn: "1", bank_reference: "693266219974", payment_mode: "UPI", partner_ref: "EXM-2026-000123" });
+  });
+
+  test("carries SBI's transaction charge for the partner's receipt", async () => {
+    const order = (mode, fee, gst, amount = "1.00") => ({ merchantTxnId: ORDER, partner_id: "EXAMS", partner_ref: "R", status: "SUCCESS", amount, bankTxnId: "7304969688027",
+      payment_mode: mode, gateway_response: JSON.stringify({ serviceCharge: fee, gst, transactionDate: "2026-12-16 10:28:15" }) });
+    // RuPay credit card / credit line on UPI (e.g. CRED): 1.25% of Rs.1 = Rs.0.01, paid by the student.
+    service.getPartnerOrder.mockResolvedValueOnce(order("UPI", "0.01", "0.00"));
+    let res = await signed("GET", `/api/payment/partner/status/${ORDER}`);
+    expect(res.body).toMatchObject({ amount: "1.00", transaction_charge: "0.01", gst_on_charge: "0.00", total_charges: "0.01", charges_paid_by: "STUDENT", total_paid: "1.01", paid_at: "2026-12-16 10:28:15" });
+    // Plain UPI: no charge.
+    service.getPartnerOrder.mockResolvedValueOnce(order("UPI", "0.00", "0.00"));
+    res = await signed("GET", `/api/payment/partner/status/${ORDER}`);
+    expect(res.body).toMatchObject({ total_charges: "0.00", charges_paid_by: null, total_paid: "1.00" });
+    // UPI above Rs.2,000: flat Rs.5 + GST, borne by the University, not by the student.
+    service.getPartnerOrder.mockResolvedValueOnce(order("UPI", "5.00", "0.90", "7500.00"));
+    res = await signed("GET", `/api/payment/partner/status/${ORDER}`);
+    expect(res.body).toMatchObject({ total_charges: "5.90", charges_paid_by: "UNIVERSITY", total_paid: "7500.00" });
   });
 
   test("hides orders that belong to someone else", async () => {

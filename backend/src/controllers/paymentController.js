@@ -11,6 +11,8 @@ const { issueCheckoutToken, readCheckoutToken } = require("../utils/checkoutToke
 const { openServices } = require("../config/services");
 const testMode = require("../utils/partnerTestMode");
 
+const { paymentCharges, paidAt } = require("../utils/charges");
+
 function bankReference(gatewayResponse) {
   try {
     const value = JSON.parse(gatewayResponse || "{}").bankReferenceNumber;
@@ -178,6 +180,13 @@ exports.cancelCheckout = async (req, res) => {
   }
 };
 
+// What the partner's signed result carries about an order (see utils/partnerAuth.js resultUrl).
+const partnerResult = order => ({
+  merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
+  status: order.status, amount: order.amount, atrn: order.bankTxnId, test: testMode.isTestOrder(order.remarks),
+  paymentMode: order.payment_mode, paidAt: paidAt(order), charges: paymentCharges(order),
+});
+
 // Where the student's browser goes once an order is settled: the partner's return_url with a signed
 // result, or this portal's receipt page.
 async function returnLocation(order) {
@@ -185,10 +194,7 @@ async function returnLocation(order) {
   const partner = order?.partner_id && partnerConfig(order.partner_id);
   const back = partner && allowedReturnUrl(partner, order.partner_return_url);
   if (back) {
-    return resultUrl(partner, back, {
-      merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
-      status: order.status, amount: order.amount, atrn: order.bankTxnId, test: testMode.isTestOrder(order.remarks),
-    });
+    return resultUrl(partner, back, partnerResult(order));
   }
   return `${base}/payment/${resultPage(order.status)}?merchantTxnId=${encodeURIComponent(order.merchantTxnId)}`;
 }
@@ -223,6 +229,9 @@ exports.partnerStatus = async (req, res) => {
       // The payer's bank's own reference (e.g. UPI/NEFT number); informational, not a verification number.
       bank_reference: bankReference(order.gateway_response),
       payment_mode: order.payment_mode || null,
+      paid_at: paidAt(order), // SBI's transaction date, India time
+      // SBI ePay transaction charge, GST on it, who bore it, and what the student paid in all (for the receipt).
+      ...paymentCharges(order),
       updated_at: order.updatedAt,
     });
   } catch (err) {
@@ -282,10 +291,7 @@ exports.clientReturnHandler = async (req, res) => {
     const partner = order?.partner_id && partnerConfig(order.partner_id);
     const back = partner && allowedReturnUrl(partner, order.partner_return_url);
     if (back) {
-      return res.redirect(303, await resultUrl(partner, back, {
-        merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
-        status: order.status, amount: order.amount, atrn: order.bankTxnId, test: testMode.isTestOrder(order.remarks),
-      }));
+      return res.redirect(303, await resultUrl(partner, back, partnerResult(order)));
     }
     return res.redirect(303, `${base}/payment/${page}?merchantTxnId=${encodeURIComponent(result.merchantTxnId)}`);
   } catch (err) {

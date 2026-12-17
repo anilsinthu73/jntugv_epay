@@ -256,8 +256,22 @@ Decrypt and verify it as a reply, with `purpose: "result"` (valid 15 minutes). I
 | `merchantTxnId` | `JNTUGV0123456789abcdef01234567` |
 | `partner_ref` | your application number |
 | `status` | `SUCCESS` (paid), `PENDING` (SBI still confirming: check again), or not paid: `FAILED`, `CANCELLED` (student pressed cancel, here or at SBI), `EXPIRED` (never completed). See [payment lifecycle policy](payment-lifecycle-policy.md). |
-| `amount` | `250.00` |
+| `amount` | `250.00`: the fee, which is what the University receives |
 | `atrn` | SBI ePay transaction reference (ATRN): the number that verifies the payment with SBI ePay; empty if none |
+| `payment_mode` | SBI pay mode: `UPI`, `NB` (net banking), `DC` / `CC` (debit / credit card), ...; `null` if not paid |
+| `paid_at` | SBI's transaction date and time, India time, e.g. `2026-12-16 10:28:15`; `null` if unknown |
+| `transaction_charge` | SBI ePay's transaction charge, e.g. `0.01`; `0.00` when there is none |
+| `gst_on_charge` | GST on that charge, e.g. `0.00` |
+| `total_charges` | `transaction_charge` + `gst_on_charge` |
+| `charges_paid_by` | `STUDENT` (added to what the student paid), `UNIVERSITY` (borne by the University: UPI ₹5 above ₹2,000), or `null` (no charge) |
+| `total_paid` | What the student paid in all: `amount` + `total_charges` when `charges_paid_by` is `STUDENT`, otherwise `amount` |
+
+**Printing your receipt.** Show the fee (`amount`), the transaction charge and GST, and the total paid (`total_paid`),
+with `atrn` and `paid_at`. SBI charges depend on how the student paid: plain UPI up to ₹2,000 and RuPay debit cards are
+free; net banking, cards, and a RuPay credit card or credit line on UPI (for example through the CRED app, 1.25%) are
+charged to the student. So a ₹1.00 fee paid by credit line on UPI shows `transaction_charge` `0.01`, `total_paid`
+`1.01`, which matches the amount in the student's UPI app and in SBI's mail. The amounts come from SBI's verified
+response; never compute them yourself. Mark the application paid on `amount`, not `total_paid`.
 
 Then check that `merchantTxnId`, `partner_ref` and `amount` match what you stored, and that the result's `jti` has not
 been used before (store it). Mark the application paid only for `SUCCESS`.
@@ -271,10 +285,11 @@ The encrypted reply's `data`:
 ```json
 { "merchantTxnId": "JNTUGV0123456789abcdef01234567", "partner_ref": "EXM-2026-000123", "status": "SUCCESS",
   "amount": "250.00", "atrn": "1234567890123", "bank_reference": "987654321098", "payment_mode": "UPI",
-  "updated_at": "2026-12-14T10:05:00.000Z" }
+  "paid_at": "2026-12-14 15:35:00", "transaction_charge": "0.00", "gst_on_charge": "0.00", "total_charges": "0.00",
+  "charges_paid_by": null, "total_paid": "250.00", "updated_at": "2026-12-14T10:05:00.000Z" }
 ```
 
-`atrn` is SBI ePay's transaction reference: store it and use it to verify or reconcile the payment with SBI ePay.
+The charge fields mean the same as in the result (section 5). `atrn` is SBI ePay's transaction reference: store it and use it to verify or reconcile the payment with SBI ePay.
 `bank_reference` is only the payer's bank's own number (UPI / NEFT / card reference), not a verification number. Open
 orders are re-checked with SBI on each call. Use it when the student never comes back, and in a daily reconciliation job.
 
