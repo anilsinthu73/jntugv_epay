@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const KEY_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-keys-"));
 process.env.PARTNER_KEYS_DIR = KEY_DIR;
-process.env.PARTNER_SPLSUPPLE_RETURN_ORIGIN = "https://exams.example.org";
+process.env.PARTNER_SPLSUPPLE_RETURN_ORIGIN = "https://exams.jntugv.edu.in";
 {
   const { generateKeyPairSync } = require("node:crypto");
   const pem = (key, type) => key.export({ type, format: "pem" });
