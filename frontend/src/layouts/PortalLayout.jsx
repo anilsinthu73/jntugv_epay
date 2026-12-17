@@ -44,7 +44,7 @@ function TrustBand() {
   return (
     <section className="trust-band" aria-label="Payment security">
       <ul className="container">
-        <li><Icon name="lock" /><span><strong>Bank-grade security</strong>Card, UPI and net-banking details are entered only on {SITE.gateway}.</span></li>
+        <li><Icon name="lock" /><span><strong>Bank-grade security</strong>UPI, card and net-banking details are entered only on {SITE.gateway}.</span></li>
         <li><Icon name="shield" /><span><strong>Status from the bank</strong>Your receipt shows the status {SITE.gateway} reports for your order.</span></li>
         <li><Icon name="receipt" /><span><strong>Instant receipt</strong>Keep the order reference shown after payment for any query.</span></li>
       </ul>

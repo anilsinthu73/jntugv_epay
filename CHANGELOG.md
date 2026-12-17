@@ -17,6 +17,11 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 - Mail log: filters by result, audience, notice, window, dates and address, paging.
 - System log (admins): recent warnings and errors with personal fields hidden.
 
+### Payments
+- SBI's NEFT/RTGS status `BOOKED` ("Transaction Booked") is recognised as pending, without a warning.
+- Payment forms and checkout list the enabled payment methods in order: UPI, RuPay debit cards, all credit cards,
+  then net banking and NEFT/RTGS, with SBI's charges; home page, footer and FAQ match.
+
 ### Partners
 - `settlement` in the status check and the signed result: whether SBI has settled a paid order; unsettled orders
   are re-checked with SBI at most once an hour per order on a status call.

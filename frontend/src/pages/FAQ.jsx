@@ -13,7 +13,7 @@ export function FAQ() {
     },
     {
       q: "Which payment methods are supported?",
-      a: "You can pay using Net Banking, UPI, Debit Cards, Credit Cards, and SBI Collect supported instruments."
+      a: "UPI (recommended: no charge from a bank account; 1.25% + GST for a RuPay credit card or credit line on UPI), RuPay debit cards (no charge), all credit cards (1.25% + GST), net banking (₹15 for SBI, ₹20 for other banks, + GST) and NEFT/RTGS. You choose the method on the SBI ePay page; any SBI charge is added to the fee and shown on your receipt."
     },
     {
       q: "Where should I enter my banking details?",

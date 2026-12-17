@@ -20,7 +20,7 @@ export function Footer() {
               <p>{SITE.university}</p>
             </div>
           </div>
-          <p>Online payment of University fees. Card, UPI and net-banking details are entered only on the {SITE.gateway} payment page, never on this site.</p>
+          <p>Online payment of University fees. Pay by UPI, RuPay debit card, credit card or net banking. Your payment details are entered only on the {SITE.gateway} payment page, never on this site.</p>
         </div>
         <nav aria-label="Portal">
           <h3>Portal</h3>

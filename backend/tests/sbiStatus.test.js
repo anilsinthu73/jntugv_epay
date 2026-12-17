@@ -6,7 +6,7 @@ jest.mock("../src/models", () => ({
 }));
 const { Payment } = require("../src/models");
 const service = require("../src/services/paymentService");
-const { mapBankStatus, clearanceOf, SETTLED_DESCRIPTIONS } = require("../src/utils/sbiStatus");
+const { mapBankStatus, clearanceOf, isKnownStatus, SETTLED_DESCRIPTIONS } = require("../src/utils/sbiStatus");
 const id = "JNTUGV0123456789abcdef";
 
 describe("SBI status word -> portal status", () => {
@@ -19,6 +19,14 @@ describe("SBI status word -> portal status", () => {
   ])("%s -> %s (unknown words are never treated as paid)", (word, status) => {
     expect(mapBankStatus(word)).toBe(status);
   });
+});
+
+test("NEFT/RTGS BOOKED (Transaction Booked) is a known word: pending, without an unrecognised-status warning", () => {
+  expect(isKnownStatus("BOOKED")).toBe(true);
+  expect(isKnownStatus("booked")).toBe(true);
+  expect(mapBankStatus("BOOKED")).toBe("PENDING");
+  expect(clearanceOf("PENDING", "Transaction Booked")).toBeNull();
+  expect(isKnownStatus("SOMETHING_NEW")).toBe(false);
 });
 
 describe("SUCCESS descriptions are clearance stages of a successful payment", () => {

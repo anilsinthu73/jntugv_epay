@@ -2,6 +2,7 @@ import { PageHero } from "../../components/PageHero";
 import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
+import { PaymentMethods } from "../../components/PaymentMethods";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
@@ -200,6 +201,7 @@ export function ChallanForm() {
 
           {/* Payment summary + consent */}
           <PaySummary amount={amount} rows={[["Purpose", purpose], ["Category", pretty(category)], ["Challan reference", referenceId]]} />
+          <PaymentMethods />
           <PaymentPolicyConsent />
           {submitError && <p role="alert" className="form-error">{submitError}</p>}
           <Button type="submit" disabled={processing}>

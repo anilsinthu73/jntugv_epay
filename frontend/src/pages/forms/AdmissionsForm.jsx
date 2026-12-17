@@ -3,6 +3,7 @@ import { Icon } from "../../components/Icon";
 import { PaySummary, payLabel } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
+import { PaymentMethods } from "../../components/PaymentMethods";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { PROGRAMMES, ROMAN, admissionProgrammeOptions } from "../../config/catalog";
@@ -245,6 +246,7 @@ export function AdmissionsForm({ pharmacy = false }) {
 
         <PaySummary amount={form.amount} rows={[["Programme", info.name], ["Entry", lateral && form.entry === "LATERAL" ? `Lateral (${ROMAN[info.lateralEntryYear - 1]} Year)` : "Regular (I Year)"], ["Branch", needsBranch ? form.branch : ""], ["Applicant", form.name]]} />
         {error && <p role="alert" className="form-error">{error}</p>}
+        <PaymentMethods />
         <PaymentPolicyConsent />
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
           <Icon name="lock" />{busy ? "Starting secure payment…" : payLabel(form.amount)}

@@ -3,6 +3,7 @@ import { Icon } from "../../components/Icon";
 import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
+import { PaymentMethods } from "../../components/PaymentMethods";
 import { Button } from "../../components/Button";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
@@ -230,6 +231,7 @@ export function PhDFeeForm() {
 
           <PaySummary amount={amount} rows={[["Fee type", pretty(feeType)], ["Department", department], ["Registration no.", regNo]]} />
           {error && <p role="alert" className="form-error">{error}</p>}
+          <PaymentMethods />
           <PaymentPolicyConsent />
           <Button type="submit" disabled={processing}>
             {processing ? "Starting secure payment…" : payLabel(amount)}

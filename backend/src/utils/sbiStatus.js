@@ -9,6 +9,8 @@ const STATUS_MAP = {
   FAIL: "FAILED", FAILED: "FAILED",
   ABORT: "CANCELLED", ABORTED: "CANCELLED", CANCEL: "CANCELLED", CANCELLED: "CANCELLED", CANCELED: "CANCELLED",
   PENDING: "PENDING",
+  // NEFT/RTGS: SBI has booked the transfer ("Transaction Booked") and waits for the money to arrive.
+  BOOKED: "PENDING",
   REFUNDED: "REFUNDED",
 };
 

@@ -60,7 +60,7 @@ export function Home() {
             <ol>
               <li><span><strong>Select the service</strong>As listed in your section's fee notice.</span></li>
               <li><span><strong>Enter and review details</strong>The fee is calculated by the University.</span></li>
-              <li><span><strong>Pay on {SITE.gateway}</strong>Card, UPI or net banking, then get your receipt.</span></li>
+              <li><span><strong>Pay on {SITE.gateway}</strong>UPI, RuPay debit card, credit card or net banking, then get your receipt.</span></li>
             </ol>
           </aside>
         </div>

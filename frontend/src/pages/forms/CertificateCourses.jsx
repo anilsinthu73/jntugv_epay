@@ -4,6 +4,7 @@ import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
+import { PaymentMethods } from "../../components/PaymentMethods";
 import { PageHero } from "../../components/PageHero";
 import { Icon } from "../../components/Icon";
 import { PaySummary, payLabel } from "../../components/PaySummary";
@@ -101,6 +102,7 @@ export function CertificateCourseForm() {
           <Input name="amount" label="Course fee as notified (₹)" type="number" min="1" step="0.01" required
             onChange={e => setAmount(e.target.value)} />
           <PaySummary amount={amount} rows={[["Course", course.name], ["Batch", batch]]} />
+          <PaymentMethods />
           <PaymentPolicyConsent />
           {error && <p role="alert" className="form-error">{error}</p>}
           <Button type="submit" disabled={busy}><Icon name="lock" />{busy ? "Starting secure payment…" : payLabel(amount)}</Button>

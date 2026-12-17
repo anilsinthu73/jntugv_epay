@@ -2,6 +2,7 @@ import { PageHero } from "../../components/PageHero";
 import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
+import { PaymentMethods } from "../../components/PaymentMethods";
 import { Input } from "../../components/Input";
 import { Select } from "../../components/Select";
 import { Button } from "../../components/Button";
@@ -132,6 +133,7 @@ export function AffiliationForm() {
 
           <PaySummary amount={amount} rows={[["College", collegeName], ["College code", code]]} />
           {error && <p role="alert" className="form-error">{error}</p>}
+          <PaymentMethods />
           <PaymentPolicyConsent />
           <Button type="submit" disabled={busy}>{busy ? "Starting secure payment…" : payLabel(amount)}</Button>
         </form>

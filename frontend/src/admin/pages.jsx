@@ -92,7 +92,7 @@ function StatusGuide() {
       <dl className="adm-dl">
         <dt><Status value="SUCCESS" /></dt><dd>Paid. SBI has confirmed the payment; the student has paid. Below it, SBI's clearance stage. Every stage is a successful payment (SBI: status SUCCESS):
           <ul className="adm-stages">{STAGES.map(([key, name, tone, note]) => <li key={key}><span className={`adm-pill ${tone}`}>{name}</span> {note}</li>)}</ul></dd>
-        <dt><Status value="PENDING" /></dt><dd>Awaiting SBI's final result. The portal re-checks with SBI automatically; the student should not pay again.</dd>
+        <dt><Status value="PENDING" /></dt><dd>Awaiting SBI's final result, for example a NEFT/RTGS transfer SBI has booked ("Transaction Booked") but not yet received. The portal re-checks with SBI automatically; the student should not pay again.</dd>
         <dt><Status value="INITIATED" /></dt><dd>Started. The student opened the SBI page but has not finished; closed automatically if never paid.</dd>
         <dt><Status value="FAILED" /> <Status value="CANCELLED" /> <Status value="EXPIRED" /></dt><dd>Not paid. The student may pay again.</dd>
       </dl>

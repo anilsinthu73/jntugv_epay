@@ -1,6 +1,7 @@
 import { PaySummary, payLabel, pretty } from "../../components/PaySummary";
 import React, { useState, useRef, useEffect } from "react";
 import { PaymentPolicyConsent } from "../../components/PaymentPolicyConsent";
+import { PaymentMethods } from "../../components/PaymentMethods";
 import { Input } from "../../components/Input";
 import { Button } from "../../components/Button";
 import { PageHero } from "../../components/PageHero";
@@ -73,6 +74,7 @@ export function HostelsForm() {
             <Input label="Amount (₹)" type="number" min="1" value={amount} onChange={e => setAmount(e.target.value)} required />
           </div>
           <PaySummary amount={amount} rows={[["Hall ticket", ht], ["Room", room]]} />
+          <PaymentMethods />
           <PaymentPolicyConsent />
           {error && <p role="alert" className="form-error">{error}</p>}
           <Button type="submit" disabled={busy}><Icon name="lock" />{busy ? "Starting secure payment…" : payLabel(amount)}</Button>

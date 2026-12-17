@@ -5,6 +5,7 @@ import { describeApiError } from "../api/apiErrors";
 import { PageHero } from "../components/PageHero";
 import { PaySummary, payLabel } from "../components/PaySummary";
 import { PaymentPolicyConsent } from "../components/PaymentPolicyConsent";
+import { PaymentMethods } from "../components/PaymentMethods";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { StatusPage } from "../components/StatusPage";
@@ -138,6 +139,7 @@ export function Checkout() {
         </p>
         <form onSubmit={pay}>
           <PaySummary amount={summary.amount} rows={rows} />
+          <PaymentMethods />
           <PaymentPolicyConsent />
           <Button type="submit" disabled={busy}><Icon name="lock" />{busy ? "Opening SBI ePay…" : payLabel(summary.amount)}</Button>
           <p className="form-foot">
