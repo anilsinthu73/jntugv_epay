@@ -19,7 +19,7 @@ module.exports = (sequelize, DataTypes) => {
             type: DataTypes.STRING,
             allowNull: true,
         }
-    });
+    }, { tableName: "affiliation_fee_details" });
 
     AffiliationFeeDetail.associate = (models) => {
         AffiliationFeeDetail.belongsTo(models.Payment, { foreignKey: "paymentId" });
