@@ -17,7 +17,7 @@ const STATUS_MAP = {
  * settled to the University account (the order no longer needs watching).
  */
 const SUCCESS_STAGES = [
-  { key: "SUCCESSFUL", description: "Payment Successful", label: "Payment successful", tone: "info", done: false,
+  { key: "SUCCESSFUL", description: "Payment Successful", aliases: ["Payment Success"], label: "Payment successful", tone: "info", done: false,
     note: "SBI confirmed the payment; clearing has not started yet." },
   { key: "CLEARING", description: "Payment In Clearing", label: "In clearing", tone: "info", done: false,
     note: "Successful. Comes right after payment success; settlement to the University account is under way." },
@@ -30,7 +30,8 @@ const SUCCESS_STAGES = [
   { key: "PAID_OUT", description: "Transaction Paid Out", label: "Paid out", tone: "good", done: true,
     note: "Successful and paid out to the University account." },
 ];
-const STAGE_BY_DESCRIPTION = new Map(SUCCESS_STAGES.map(s => [s.description.toLowerCase(), s]));
+// SBI words some stages differently in different replies (e.g. "Payment Success" and "Payment Successful").
+const STAGE_BY_DESCRIPTION = new Map(SUCCESS_STAGES.flatMap(s => [s.description, ...(s.aliases || [])].map(d => [d.toLowerCase(), s])));
 const STAGE_BY_KEY = new Map(SUCCESS_STAGES.map(s => [s.key, s]));
 // Descriptions of settled money: the sweep stops re-checking these.
 const SETTLED_DESCRIPTIONS = SUCCESS_STAGES.filter(s => s.done).map(s => s.description);

@@ -24,6 +24,7 @@ describe("SBI status word -> portal status", () => {
 describe("SUCCESS descriptions are clearance stages of a successful payment", () => {
   test.each([
     ["Payment Successful", "SUCCESSFUL", false],
+    ["Payment Success", "SUCCESSFUL", false],
     ["Payment In Clearing", "CLEARING", false],
     ["Transaction Hold", "HOLD", false],
     ["Payment Sighted", "SIGHTED", false],

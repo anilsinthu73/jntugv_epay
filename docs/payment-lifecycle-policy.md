@@ -21,6 +21,7 @@ order and shown in the admin panel and the CSV as "SBI stage".
 
 | SBI status description | Meaning |
 |---|---|
+| Payment Successful / Payment Success | Successful; SBI confirmed the payment, clearing not started yet |
 | Payment In Clearing | Successful; comes right after payment success, settlement under way |
 | Transaction Hold | Successful; held because of high risk specified by RFC |
 | Payment Sighted | Successful; reconciliation files received from the gateway the day after the transaction |
