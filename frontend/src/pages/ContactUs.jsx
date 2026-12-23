@@ -2,6 +2,8 @@ import { PageHero } from "../components/PageHero";
 import React, { useState } from "react";
 import { Input } from "../components/Input";
 import { Button } from "../components/Button";
+import { EscalationLevels } from "../components/EscalationLevels";
+import { Icon } from "../components/Icon";
 
 export function ContactUs() {
   const [name, setName] = useState("");
@@ -17,15 +19,22 @@ export function ContactUs() {
   return (
     <div className="max-w-5xl mx-auto">
       <PageHero eyebrow="JNTU-GV · Support" title="Contact support">
-        For questions or problems with a payment, write to us with your order reference. Never share
+        Raise an issue first with the portal or section you applied through; write to E-Pay Support about the payment
+        itself, with your order reference. Never share
         card details, PINs or OTPs.
       </PageHero>
+
+      <section className="info-card escalation-card" aria-labelledby="where-to-raise">
+        <h2 id="where-to-raise">Where to raise an issue</h2>
+        <EscalationLevels />
+      </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
 
         {/* LEFT: CONTACT FORM */}
         <div className="bg-white p-6 rounded-xl border shadow-sm">
-          <h3 className="text-lg font-semibold text-gray-900 mb-4">Send an Enquiry</h3>
+          <h3 className="text-lg font-semibold text-gray-900 mb-1">Write to E-Pay Support (Level 2)</h3>
+          <p className="text-sm text-slate-600 mb-4">For the payment itself: money debited but not shown as paid, a pending status or a duplicate payment.</p>
 
           <form onSubmit={submit} className="space-y-4">
             <Input
@@ -73,19 +82,19 @@ export function ContactUs() {
               Dwarapudi, Vizianagaram – 535003, Andhra Pradesh, India
             </p>
 
-            <p>
-              📞 <strong>Phone:</strong> +91-08922-24316<br />
-              ✉️ <strong>Email: support.epay@jntugv.edu.in</strong>
+            <p className="contact-line">
+              <Icon name="phone" /><span><strong>Phone:</strong> +91-08922-24316</span>
+            </p>
+            <p className="contact-line">
+              <Icon name="mail" /><span><strong>Email:</strong> <a href="mailto:support.epay@jntugv.edu.in">support.epay@jntugv.edu.in</a></span>
+            </p>
+            <p className="contact-line">
+              <Icon name="clock" /><span><strong>Office hours:</strong><br />Monday – Saturday: 10:00 AM to 5:00 PM</span>
             </p>
 
-            <p>
-              🕒 <strong>Office Hours:</strong><br />
-              Monday – Saturday: 10:00 AM to 5:00 PM
+            <p className="pt-1">
+              <strong>Escalation (Level 3):</strong> the Registrar, JNTU-GV, at the address above, after Levels 1 and 2.
             </p>
-
-            <div className="pt-3">
-              <h4 className="font-semibold mb-1">Payments Support:</h4>
-            </div>
           </div>
 
         </div>

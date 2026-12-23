@@ -660,3 +660,19 @@ img, svg { display: block; max-width: 100%; }
   .policy-hero h1, .policy-hero p, .policy-hero .eyebrow, .policy-hero .page-hero-aside, .policy-hero .page-hero-aside strong { color: #000 !important; }
   .policy-section { break-inside: avoid-page; }
 }
+
+/* ---------- Escalation levels (Contact Us, Refund policy section 11) ---------- */
+.escalation-card { margin-bottom: 1.5rem; }
+.escalation-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; margin: .5rem 0 0; padding: 0; list-style: none; counter-reset: none; }
+.escalation-list li { position: relative; display: grid; align-content: start; gap: .3rem; padding: 1rem; border: 1px solid var(--line); border-top: 3px solid var(--navy-700); border-radius: var(--radius); background: var(--paper); color: var(--muted); font-size: .88rem; line-height: 1.5; }
+.escalation-list li:nth-child(2) { border-top-color: var(--gold-500); }
+.escalation-list li:nth-child(3) { border-top-color: var(--navy-950); }
+.escalation-list strong { color: var(--ink); font-size: 1rem; }
+.escalation-list a { color: var(--navy-700); font-weight: 650; overflow-wrap: anywhere; }
+.escalation-level { width: fit-content; padding: .1rem .55rem; border-radius: 999px; background: var(--navy-800); color: #fff; font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.escalation-when { color: var(--gold-600); font-weight: 650; font-size: .82rem; }
+.escalation-note { margin: .9rem 0 0 !important; color: var(--muted) !important; font-size: .88rem; }
+@media (max-width: 760px) { .escalation-list { grid-template-columns: 1fr; } }
+.contact-line { display: flex; gap: .5rem; align-items: flex-start; }
+.contact-line .icon { margin-top: .1rem; color: var(--navy-700); }
+.contact-line a { color: var(--navy-700); text-decoration: underline; }

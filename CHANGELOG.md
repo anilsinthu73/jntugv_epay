@@ -4,6 +4,12 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Escalation levels on Contact Us and FAQ
+- Contact Us: a "Where to raise an issue" section with the three levels (partner portal or section, E-Pay Support,
+  Registrar); the enquiry form is labelled as E-Pay Support (Level 2); portal icons replace emoji in the contact card.
+- FAQ: refund, receipt and technical answers follow the levels, and a new question shows them as cards.
+- One source for the levels: `frontend/src/config/escalation.js` and `components/EscalationLevels.jsx`.
+
 ### Refund policy: escalation levels
 - Refund & Cancellation Policy sections 11 and 12: the E-Pay Portal confirms payment status but does not decide on
   applications, refunds or disputes. Issues go to Level 1, the partner portal or University section the payer applied

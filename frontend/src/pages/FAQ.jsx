@@ -1,5 +1,6 @@
 import { PageHero } from "../components/PageHero";
 import React from "react";
+import { EscalationLevels } from "../components/EscalationLevels";
 
 export function FAQ() {
   const faqs = [
@@ -21,11 +22,11 @@ export function FAQ() {
     },
     {
       q: "I paid the fee, but the receipt didn't generate. What should I do?",
-      a: "Check your transaction history and bank statement before paying again. If the status is unclear, contact University support with the transaction reference."
+      a: "Check your transaction history and bank statement before paying again. If money was debited but the payment is not shown as paid, write to E-Pay Support (support.epay@jntugv.edu.in) with the transaction reference; we check it with SBI and confirm the status to you and to the portal or section you applied through."
     },
     {
       q: "Can I get a refund?",
-      a: "Eligibility depends on the fee and the University’s verification of the transaction. See the Refund & Cancellation Policy for the request procedure."
+      a: "Ask the portal or University section you applied and paid through (Level 1): it decides on refunds. E-Pay Support confirms the payment with the bank, and the Registrar is the final authority. See the Refund & Cancellation Policy for the procedure."
     },
     {
       q: "Why is my hallticket number showing as invalid?",
@@ -33,7 +34,11 @@ export function FAQ() {
     },
     {
       q: "Whom should I contact for technical issues?",
-      a: "Email support.epay@jntugv.edu.in or use the Contact Us page with your query."
+      a: "For problems with this payment portal or a payment, email support.epay@jntugv.edu.in or use the Contact Us page. For problems with an application, contact the portal or University section you applied through."
+    },
+    {
+      q: "Where do I raise a payment issue, and how is it escalated?",
+      a: <EscalationLevels compact />
     },
     {
       q: "Is student data stored on the portal?",
@@ -57,9 +62,9 @@ export function FAQ() {
             <summary className="text-gray-900 font-medium text-sm">
               {item.q}
             </summary>
-            <p className="mt-2 text-sm text-gray-700 leading-relaxed">
+            <div className="mt-2 text-sm text-gray-700 leading-relaxed">
               {item.a}
-            </p>
+            </div>
           </details>
         ))}
       </div>
