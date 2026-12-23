@@ -119,6 +119,7 @@ async function initiatePartnerPayment(req, res) {
     if (test) {
       data.amount = test.amount;
       data.remarks = testMode.testRemarks(test.amount, test.fee ?? "?", data.remarks);
+      data.is_test = true;
     }
     const extra = PartnerFieldsSchema.parse(fields);
     if (!partner.categories.includes(data.payment_category)) {
@@ -197,7 +198,7 @@ exports.cancelCheckout = async (req, res) => {
 // What the partner's signed result carries about an order (see utils/partnerAuth.js resultUrl).
 const partnerResult = order => ({
   merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
-  status: order.status, amount: order.amount, atrn: order.bankTxnId, test: testMode.isTestOrder(order.remarks),
+  status: order.status, amount: order.amount, atrn: order.bankTxnId, test: testMode.isTest(order),
   paymentMode: order.payment_mode, paidAt: paidAt(order), charges: paymentCharges(order),
   settlement: settlementOf(order),
 });
@@ -245,7 +246,7 @@ exports.partnerStatus = async (req, res) => {
       partner_ref: order.partner_ref,
       status: order.status,
       amount: Number(order.amount).toFixed(2),
-      ...(testMode.isTestOrder(order.remarks) ? { test: true } : {}),
+      ...(testMode.isTest(order) ? { test: true } : {}),
       // ATRN = SBI ePay transaction reference: verify the payment with this number.
       atrn: order.bankTxnId || null,
       // The payer's bank's own reference (e.g. UPI/NEFT number); informational, not a verification number.

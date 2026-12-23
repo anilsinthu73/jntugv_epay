@@ -5,7 +5,7 @@
 //
 // The partner asks for it per request with "test_payment": true and an amount of 1-10. Every other field is
 // still checked against the production rules (the real fee is computed and recorded). Test orders are marked
-// "[TEST ...]" in their remarks and carry "test": true in the reply, the result and status checks, so a partner
+// "[TEST ...]" in their remarks, is_test = 1 in the payments table, and carry "test": true in the reply, the result and status checks, so a partner
 // never marks a real application paid from one. Production requests (no test_payment) are unchanged.
 const { CERTIFICATE_FEES, PROGRAMME_FEES, SPECIAL_SUPPLY_FEE } = require("../validators/paymentValidator");
 
@@ -36,6 +36,10 @@ function productionFee(f) {
 
 const validTestAmount = a => typeof a === "number" && Number.isFinite(a) && a >= TEST_MIN && a <= TEST_MAX && Math.round(a * 100) === a * 100;
 const isTestOrder = remarks => String(remarks || "").startsWith(TEST_MARK);
+/** Whether an order is a test payment: the is_test column, or the "[TEST ...]" remarks of older rows. */
+const isTest = order => Boolean(order && (order.is_test === true || order.is_test === 1 || isTestOrder(order.remarks)));
+/** The real fee a test order stood in for, from its remarks ("[TEST Rs.1 for fee Rs.250] ..."), or null. */
+const testFeeOf = remarks => { const m = /^\[TEST Rs\.[\d.]+ for fee Rs\.([\d.]+)\]/.exec(String(remarks || "")); return m ? Number(m[1]) : null; };
 const testRemarks = (amount, fee, remarks) => `${TEST_MARK} Rs.${amount} for fee Rs.${fee}] ${remarks || ""}`.trim().slice(0, 255);
 
-module.exports = { testUntil, productionFee, validTestAmount, isTestOrder, testRemarks, TEST_MIN, TEST_MAX };
+module.exports = { testUntil, productionFee, validTestAmount, isTestOrder, isTest, testFeeOf, testRemarks, TEST_MIN, TEST_MAX };

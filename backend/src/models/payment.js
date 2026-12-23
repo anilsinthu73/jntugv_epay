@@ -58,6 +58,9 @@ module.exports = (sequelize, DataTypes) => {
     payment_mode: { type: DataTypes.STRING(50) }, // DEBIT_CARD, UPI, etc - from gateway
     gateway_response: { type: DataTypes.TEXT }, // Full JSON response for audit
     remarks: { type: DataTypes.STRING(255) }, // what was paid for (course + batch, hostel room, challan purpose)
+    // A partner's Rs.1-10 test payment (a real SBI payment, kept for reconciliation; never counts as the fee).
+    // Added by migrations/2026-12-23-payments-is-test.sql.
+    is_test: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 
     // Orders started by a partner portal (e.g. EXAMS = exams.jntugv.edu.in); null for this portal's own forms.
     partner_id: { type: DataTypes.STRING(32) },
@@ -68,7 +71,7 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     tableName: 'payments',
     timestamps: true,
-    indexes: [{ fields: ["partner_id", "partner_ref"] }, { fields: ["status", "createdAt"] }]
+    indexes: [{ fields: ["partner_id", "partner_ref"] }, { fields: ["status", "createdAt"] }, { fields: ["is_test", "createdAt"] }]
   });
 
   return Payment;

@@ -18,6 +18,7 @@ const { livePaymentsEnabled } = require("../config/production");
 const { publicServices } = require("../config/services");
 const { paymentCharges, settlementOf } = require("../utils/charges");
 const logBuffer = require("../utils/logBuffer");
+const { testFeeOf } = require("../utils/partnerTestMode");
 
 const Payment = db.Payment;
 const STATUSES = ["INITIATED", "PENDING", "SUCCESS", "FAILED", "CANCELLED", "EXPIRED", "REFUNDED"];
@@ -136,23 +137,27 @@ exports.overview = wrap(async (req, res) => {
   const now = Date.now();
   const since = h => new Date(now - h * 3600000);
   const counts = async start => {
-    const rows = await Payment.findAll({ where: { createdAt: { [Op.gte]: start } }, attributes: ["status", [db.sequelize.fn("COUNT", "*"), "n"], [db.sequelize.fn("SUM", db.sequelize.col("amount")), "amount"]], group: ["status"], raw: true });
+    const rows = await Payment.findAll({ where: { createdAt: { [Op.gte]: start }, is_test: false }, attributes: ["status", [db.sequelize.fn("COUNT", "*"), "n"], [db.sequelize.fn("SUM", db.sequelize.col("amount")), "amount"]], group: ["status"], raw: true });
     return Object.fromEntries(rows.map(r => [r.status, { count: Number(r.n), amount: Number(r.amount || 0) }]));
   };
-  const [day, week, month, open, recent, traffic] = await Promise.all([
+  const [day, week, month, open, recent, traffic, tests] = await Promise.all([
     counts(since(24)), counts(since(24 * 7)), counts(since(24 * 30)),
     Payment.count({ where: { status: { [Op.in]: ["INITIATED", "PENDING"] } } }),
     Payment.findAll({ order: [["createdAt", "DESC"]], limit: 8, raw: true,
-      attributes: ["merchantTxnId", "payment_category", "partner_id", "student_name", "amount", "status", "createdAt"] }),
+      attributes: ["merchantTxnId", "payment_category", "partner_id", "student_name", "amount", "status", "is_test", "createdAt"] }),
     db.sequelize.query(`SELECT SUM(hits) hits, SUM(CASE WHEN status >= 400 THEN hits ELSE 0 END) misses, SUM(CASE WHEN status >= 500 THEN hits ELSE 0 END) errors
       FROM api_metrics WHERE hour >= ?`, { replacements: [since(24)], type: QueryTypes.SELECT }),
+    // Partner test payments (Rs.1-10) of the last 30 days: real SBI money, shown apart from the fee totals.
+    db.sequelize.query(`SELECT COUNT(*) orders, SUM(status = 'SUCCESS') paid, COALESCE(SUM(CASE WHEN status = 'SUCCESS' THEN amount ELSE 0 END), 0) amount
+      FROM payments WHERE is_test = 1 AND createdAt >= ?`, { replacements: [since(24 * 30)], type: QueryTypes.SELECT }),
   ]);
   const stalePending = await Payment.count({ where: { status: "PENDING", createdAt: { [Op.lt]: since(24 * 7) } } });
   // Paid in the last 30 days but not settled by SBI yet (in clearing, sighted, on hold).
   const [unsettled] = (await db.sequelize.query(`SELECT COUNT(*) n, COALESCE(SUM(amount), 0) amount, SUM((${STAGE_SQL}) = 'Transaction Hold') hold
-    FROM payments WHERE status = 'SUCCESS' AND createdAt >= ? AND (${STAGE_SQL}) NOT IN (${SETTLED_SQL})`, { replacements: [since(24 * 30)], type: QueryTypes.SELECT })) || [];
+    FROM payments WHERE status = 'SUCCESS' AND is_test = 0 AND createdAt >= ? AND (${STAGE_SQL}) NOT IN (${SETTLED_SQL})`, { replacements: [since(24 * 30)], type: QueryTypes.SELECT })) || [];
   res.json({
     payments: { day, week, month, open, stalePending },
+    tests: { orders: Number(tests[0]?.orders || 0), paid: Number(tests[0]?.paid || 0), amount: Number(tests[0]?.amount || 0) },
     clearance: { unsettled: Number(unsettled?.n || 0), amount: Number(unsettled?.amount || 0), hold: Number(unsettled?.hold || 0) },
     recent,
     traffic: { hits: Number(traffic[0]?.hits || 0), misses: Number(traffic[0]?.misses || 0), errors: Number(traffic[0]?.errors || 0) },
@@ -189,6 +194,8 @@ const listQuery = z.object({
   sort: z.enum(Object.keys(SORTS)).default("newest"),
   page: z.coerce.number().int().min(1).max(10000).default(1),
   size: z.coerce.number().int().min(10).max(100).default(25),
+  // live: real fee payments only (the default); test: partner Rs.1-10 test payments only; all: both.
+  test: z.enum(["live", "test", "all"]).default("live"),
 }).passthrough();
 
 /** Payments filter from the query (dates in India time), for the list and the CSV. { error } when invalid. */
@@ -197,11 +204,12 @@ function paymentFilter(query, admin) {
   if (!parsed.success) return { error: "Invalid filter." };
   const r = range(query);
   if (!r) return { error: "Invalid date range (at most 400 days)." };
-  const { status, stage, category, partner, mode, min, max, q } = parsed.data;
+  const { status, stage, category, partner, mode, min, max, q, test } = parsed.data;
   if (min !== undefined && max !== undefined && min > max) return { error: "The lowest amount is above the highest." };
   const where = { createdAt: { [Op.between]: [r.start, r.end] } };
   const and = [];
   if (status) where.status = status;
+  if (test !== "all") where.is_test = test === "test";
   if (category) where.payment_category = category;
   if (partner) where.partner_id = partner === "NONE" ? null : partner;
   if (mode) where.payment_mode = mode === "NONE" ? null : mode;
@@ -223,10 +231,10 @@ exports.payments = wrap(async (req, res) => {
   if (f.error) return bad(res, f.error);
   const { where, range: r, options: { page, size, sort } } = f;
   const scope = req.admin.payment_scope;
-  const [{ rows, count }, byStatus, categories, modes] = await Promise.all([
+  const [{ rows, count }, byStatus, categories, modes, otherKind] = await Promise.all([
     Payment.findAndCountAll({
       where, order: SORTS[sort], limit: size, offset: (page - 1) * size, raw: true,
-      attributes: ["merchantTxnId", "payment_category", "payment_type", "partner_id", "partner_ref", "student_roll", "student_name", "email", "mobile", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "createdAt", "updatedAt"],
+      attributes: ["merchantTxnId", "payment_category", "payment_type", "partner_id", "partner_ref", "student_roll", "student_name", "email", "mobile", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "is_test", "createdAt", "updatedAt"],
     }),
     // Totals of everything the filter matches (all pages).
     Payment.findAll({ where, raw: true, group: ["status"],
@@ -234,14 +242,16 @@ exports.payments = wrap(async (req, res) => {
     // Choices for the filters, from the data itself.
     Payment.findAll({ where: scope ? { payment_category: scope } : {}, attributes: [[db.sequelize.fn("DISTINCT", db.sequelize.col("payment_category")), "c"]], raw: true }),
     Payment.findAll({ where: { payment_mode: { [Op.ne]: null }, ...(scope ? { payment_category: scope } : {}) }, attributes: [[db.sequelize.fn("DISTINCT", db.sequelize.col("payment_mode")), "m"]], raw: true }),
+    // How many orders of the other kind (test vs live) the same filter hides, so the list can say so.
+    f.options.test === "all" ? 0 : Payment.count({ where: { ...where, is_test: f.options.test !== "test" } }),
   ]);
   const list = v => (Array.isArray(v) ? v : []);
   const summary = Object.fromEntries(list(byStatus).map(x => [x.status, { count: Number(x.n), amount: Number(x.amount || 0) }]));
-  res.json({ total: count, page, size, sort, from: r.from, to: r.to, summary,
+  res.json({ total: count, page, size, sort, test: f.options.test, hidden: Number(otherKind || 0), from: r.from, to: r.to, summary,
     choices: { categories: list(categories).map(x => x.c).filter(Boolean).sort(), modes: list(modes).map(x => x.m).filter(Boolean).sort() },
     rows: rows.map(({ gateway_response, ...p }) => {
       const desc = bankStage(gateway_response);
-      return { ...p, bank_stage: desc, clearance: clearanceOf(p.status, desc), email: maskEmail(p.email), mobile: maskMobile(p.mobile) };
+      return { ...p, is_test: Boolean(p.is_test), bank_stage: desc, clearance: clearanceOf(p.status, desc), email: maskEmail(p.email), mobile: maskMobile(p.mobile) };
     }) });
 });
 
@@ -261,6 +271,8 @@ exports.payment = wrap(async (req, res) => {
   // Admin actions on this order (re-checks, views), for full admins only.
   const history = full ? await db.AdminAudit.findAll({ where: { action: { [Op.in]: ["payment.verify", "payment.view"] }, detail: { [Op.like]: `${id}%` } },
     order: [["createdAt", "DESC"]], limit: 30, raw: true, attributes: ["createdAt", "username", "action", "detail"] }) : undefined;
+  order.is_test = Boolean(order.is_test);
+  if (order.is_test) order.test_fee = testFeeOf(order.remarks);
   res.json({ order, bank, clearance: clearanceOf(order.status, bank?.statusDescription),
     charges: p.status === "SUCCESS" ? paymentCharges(p) : null, settlement: settlementOf(p), ...(history ? { history } : {}) });
 });
@@ -285,19 +297,22 @@ exports.reports = wrap(async (req, res) => {
   const rep = [r.start, r.end];
   const q = (sql) => db.sequelize.query(sql, { replacements: rep, type: QueryTypes.SELECT });
   const day = `DATE(CONVERT_TZ(createdAt, '+00:00', '${IST}'))`;
-  const [byDay, byCategory, byPartner, byStatus, byMode, byStage] = await Promise.all([
+  const [byDay, byCategory, byPartner, byStatus, byMode, byStage, tests] = await Promise.all([
     q(`SELECT ${day} day, COUNT(*) orders, SUM(status='SUCCESS') paid, SUM(CASE WHEN status='SUCCESS' THEN amount ELSE 0 END) amount,
-         SUM(status IN ('FAILED','CANCELLED','EXPIRED')) unpaid FROM payments WHERE createdAt BETWEEN ? AND ? GROUP BY day ORDER BY day`),
+         SUM(status IN ('FAILED','CANCELLED','EXPIRED')) unpaid FROM payments WHERE is_test = 0 AND createdAt BETWEEN ? AND ? GROUP BY day ORDER BY day`),
     q(`SELECT payment_category category, COUNT(*) orders, SUM(status='SUCCESS') paid, SUM(CASE WHEN status='SUCCESS' THEN amount ELSE 0 END) amount
-         FROM payments WHERE createdAt BETWEEN ? AND ? GROUP BY payment_category ORDER BY amount DESC`),
+         FROM payments WHERE is_test = 0 AND createdAt BETWEEN ? AND ? GROUP BY payment_category ORDER BY amount DESC`),
     q(`SELECT COALESCE(partner_id, 'PORTAL') partner, COUNT(*) orders, SUM(status='SUCCESS') paid, SUM(CASE WHEN status='SUCCESS' THEN amount ELSE 0 END) amount
-         FROM payments WHERE createdAt BETWEEN ? AND ? GROUP BY partner ORDER BY orders DESC`),
-    q(`SELECT status, COUNT(*) orders, SUM(amount) amount FROM payments WHERE createdAt BETWEEN ? AND ? GROUP BY status`),
-    q(`SELECT COALESCE(payment_mode, '—') mode, COUNT(*) orders, SUM(amount) amount FROM payments WHERE status='SUCCESS' AND createdAt BETWEEN ? AND ? GROUP BY mode ORDER BY orders DESC`),
-    q(`SELECT ${STAGE_SQL} stage, COUNT(*) orders, SUM(amount) amount FROM payments WHERE status='SUCCESS' AND createdAt BETWEEN ? AND ? GROUP BY stage`),
+         FROM payments WHERE is_test = 0 AND createdAt BETWEEN ? AND ? GROUP BY partner ORDER BY orders DESC`),
+    q(`SELECT status, COUNT(*) orders, SUM(amount) amount FROM payments WHERE is_test = 0 AND createdAt BETWEEN ? AND ? GROUP BY status`),
+    q(`SELECT COALESCE(payment_mode, '—') mode, COUNT(*) orders, SUM(amount) amount FROM payments WHERE status='SUCCESS' AND is_test = 0 AND createdAt BETWEEN ? AND ? GROUP BY mode ORDER BY orders DESC`),
+    q(`SELECT ${STAGE_SQL} stage, COUNT(*) orders, SUM(amount) amount FROM payments WHERE status='SUCCESS' AND is_test = 0 AND createdAt BETWEEN ? AND ? GROUP BY stage`),
+    // Partner test payments: real Rs.1-10 SBI payments, listed apart so Finance can match them in SBI's report.
+    q(`SELECT COALESCE(partner_id, 'PORTAL') partner, COUNT(*) orders, SUM(status='SUCCESS') paid, SUM(CASE WHEN status='SUCCESS' THEN amount ELSE 0 END) amount
+         FROM payments WHERE is_test = 1 AND createdAt BETWEEN ? AND ? GROUP BY partner ORDER BY partner`),
   ]);
   const num = rows => rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) && k !== "day" ? Number(v) : v])));
-  res.json({ from: r.from, to: r.to, byDay: num(byDay), byCategory: num(byCategory), byPartner: num(byPartner), byStatus: num(byStatus), byMode: num(byMode),
+  res.json({ from: r.from, to: r.to, byDay: num(byDay), byCategory: num(byCategory), byPartner: num(byPartner), byStatus: num(byStatus), byMode: num(byMode), tests: num(tests),
     byStage: num(byStage).map(r => ({ ...r, clearance: clearanceOf("SUCCESS", r.stage) })) });
 });
 
@@ -308,16 +323,17 @@ exports.reportCsv = wrap(async (req, res) => {
   const { where, range: r, options: { sort } } = f;
   const scope = req.admin.payment_scope;
   const rows = await Payment.findAll({ where, order: sort === "newest" ? [["createdAt", "ASC"]] : SORTS[sort], raw: true, limit: 50000,
-    attributes: ["createdAt", "merchantTxnId", "bankTxnId", "status", "amount", "payment_mode", "payment_category", "payment_type", "course", "partner_id", "partner_ref", "student_roll", "student_name", "remarks", "gateway_response"] });
+    attributes: ["createdAt", "merchantTxnId", "bankTxnId", "status", "amount", "payment_mode", "payment_category", "payment_type", "course", "partner_id", "partner_ref", "student_roll", "student_name", "remarks", "is_test", "gateway_response"] });
   const cell = v => {
     let s = v instanceof Date ? new Date(v.getTime() + 5.5 * 3600000).toISOString().replace("T", " ").slice(0, 19) : String(v ?? "");
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // no spreadsheet formulas
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const head = ["Date (IST)", "Order no.", "ATRN", "Status", "SBI stage", "Amount", "Pay mode", "Category", "Type", "Course", "Partner", "Partner ref", "Roll / application no.", "Name", "Remarks",
-    "Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled"];
-  const line = ({ gateway_response, ...p }) => {
+    "Test payment", "Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled"];
+  const line = ({ gateway_response, is_test, ...p }) => {
     const v = Object.values(p);
+    v.push(is_test ? "Yes" : "No");
     v.splice(4, 0, bankStage(gateway_response));
     const paid = p.status === "SUCCESS";
     const c = paid ? paymentCharges({ ...p, gateway_response }) : null;
@@ -325,10 +341,11 @@ exports.reportCsv = wrap(async (req, res) => {
     return [...v, c ? c.transaction_charge : "", c ? c.gst_on_charge : "", c?.charges_paid_by || "", c ? c.total_paid : "", settled ? (settled.settled ? "Yes" : "No") : ""];
   };
   const csv = [head, ...rows.map(line)].map(line => line.map(cell).join(",")).join("\r\n");
-  const filters = ["status", "stage", "category", "partner", "mode", "min", "max", "q"].filter(k => req.query[k]).map(k => `${k}=${String(req.query[k]).slice(0, 40)}`).join(" ");
+  const filters = ["test", "status", "stage", "category", "partner", "mode", "min", "max", "q"].filter(k => req.query[k]).map(k => `${k}=${String(req.query[k]).slice(0, 40)}`).join(" ");
   await audit(req, req.admin.username, "report.export", `${r.from}..${r.to} ${rows.length} rows${filters ? ` ${filters}` : ""}`);
   res.set("Content-Type", "text/csv; charset=utf-8");
-  const name = scope ? `jntugv-${scope.toLowerCase().replace(/_/g, "-")}-payments` : "jntugv-payments";
+  const kind = f.options.test === "test" ? "-test" : f.options.test === "all" ? "-with-tests" : "";
+  const name = (scope ? `jntugv-${scope.toLowerCase().replace(/_/g, "-")}-payments` : "jntugv-payments") + kind;
   res.set("Content-Disposition", `attachment; filename="${name}-${r.from}-to-${r.to}.csv"`);
   res.send("\ufeff" + csv);
 });
@@ -360,9 +377,9 @@ exports.partners = wrap(async (req, res) => {
   const [traffic, orders, lastOrders] = await Promise.all([
     db.sequelize.query(`SELECT partner_id, SUM(hits) hits, SUM(CASE WHEN status < 400 THEN hits ELSE 0 END) ok, SUM(CASE WHEN code LIKE 'PARTNER\\_%' THEN hits ELSE 0 END) auth_failures, MAX(hour) last_hour
       FROM api_metrics WHERE hour >= ? AND partner_id <> '' GROUP BY partner_id`, { replacements: [since], type: QueryTypes.SELECT }),
-    db.sequelize.query(`SELECT partner_id, status, COUNT(*) n, SUM(amount) amount FROM payments WHERE partner_id IS NOT NULL AND createdAt >= ? GROUP BY partner_id, status`,
+    db.sequelize.query(`SELECT partner_id, status, is_test, COUNT(*) n, SUM(amount) amount FROM payments WHERE partner_id IS NOT NULL AND createdAt >= ? GROUP BY partner_id, status, is_test`,
       { replacements: [since], type: QueryTypes.SELECT }),
-    db.sequelize.query(`SELECT partner_id, MAX(createdAt) last_order, MAX(CASE WHEN status='SUCCESS' THEN updatedAt END) last_paid FROM payments WHERE partner_id IS NOT NULL GROUP BY partner_id`,
+    db.sequelize.query(`SELECT partner_id, MAX(createdAt) last_order, MAX(CASE WHEN status='SUCCESS' AND is_test = 0 THEN updatedAt END) last_paid FROM payments WHERE partner_id IS NOT NULL GROUP BY partner_id`,
       { type: QueryTypes.SELECT }),
   ]);
   const keyInfo = list => list.map((k, i) => ({ kid: k.kid, slot: i === 0 ? "current" : "next" }));
@@ -372,7 +389,9 @@ exports.partners = wrap(async (req, res) => {
     let cfg = null, keyError = null;
     try { cfg = partnerConfig(id); } catch (err) { keyError = err.message; }
     const t = traffic.find(x => x.partner_id === id) || {};
-    const o = orders.filter(x => x.partner_id === id);
+    const all = orders.filter(x => x.partner_id === id);
+    const o = all.filter(x => !Number(x.is_test)), tested = all.filter(x => Number(x.is_test));
+    const byStatus = rows => rows.reduce((m, x) => ({ ...m, [x.status]: (m[x.status] || 0) + Number(x.n) }), {});
     const last = lastOrders.find(x => x.partner_id === id) || {};
     return {
       id, name: p.name, categories: p.categories,
@@ -381,8 +400,9 @@ exports.partners = wrap(async (req, res) => {
       keys: cfg ? { sign: keyInfo(cfg.keys.sign), enc: keyInfo(cfg.keys.enc) } : null,
       week: {
         requests: Number(t.hits || 0), ok: Number(t.ok || 0), authFailures: Number(t.auth_failures || 0), lastSeen: t.last_hour || null,
-        orders: Object.fromEntries(o.map(x => [x.status, Number(x.n)])),
+        orders: byStatus(o),
         paidAmount: Number(o.find(x => x.status === "SUCCESS")?.amount || 0),
+        tests: { orders: byStatus(tested), paidAmount: Number(tested.find(x => x.status === "SUCCESS")?.amount || 0) },
       },
       lastOrder: last.last_order || null, lastPaid: last.last_paid || null,
     };

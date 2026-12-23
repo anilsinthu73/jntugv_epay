@@ -22,6 +22,10 @@ const STAGES = [
 ];
 export const Clearance = ({ c }) => c ? <span className={`adm-pill ${c.tone || "muted"}`} title={c.note}>{c.label}</span> : null;
 
+// Partner test payment (Rs.1-10): a real SBI payment that is never counted as the fee.
+export const TestBadge = ({ on }) => on ? <span className="adm-pill test" title="Partner test payment (Rs 1-10): real SBI money, not a fee payment">TEST</span> : null;
+const TEST_VIEWS = [["live", "Live payments"], ["test", "Test payments"], ["all", "All"]];
+
 export const Status = ({ value }) => <span className={`adm-pill ${STATUS_TONE[value] || "muted"}`}>{label(value)}</span>;
 export const Loading = ({ state }) => state.error ? <p className="adm-error" role="alert">{state.error} <button type="button" className="adm-link" onClick={state.reload}>Retry</button></p> : <p className="adm-muted">Loading…</p>;
 export const PageHead = ({ title, children }) => <div className="adm-head"><h1>{title}</h1><div className="adm-head-actions">{children}</div></div>;
@@ -57,6 +61,9 @@ export function Overview() {
         <Tile label="Paid, not settled yet (30 days)" value={inr(d.clearance?.amount || 0)} note={`${num(d.clearance?.unsettled || 0)} payments in clearing with SBI`} />
         <Tile label="Pending > 7 days" value={num(p.stalePending)} note="reconcile with SBI" tone={p.stalePending ? "warn" : null} />
       </div>
+      {d.tests?.orders > 0 && (
+        <p className="adm-test-note">Not counted above: <strong>{num(d.tests.orders)} partner test {d.tests.orders === 1 ? "payment" : "payments"}</strong> in the last 30 days ({num(d.tests.paid)} paid, {inr(d.tests.amount)}). <Link to="/admin/payments?test=test">See test payments</Link></p>
+      )}
       <div className="adm-grid2">
         <section className="adm-card">
           <h2>Latest payments</h2>
@@ -64,7 +71,7 @@ export function Overview() {
             <tbody>{d.recent.map(r => (
               <tr key={r.merchantTxnId}><td><Link to={`/admin/payments/${r.merchantTxnId}`}>{when(r.createdAt)}</Link></td>
                 <td>{label(r.payment_category)}{r.partner_id ? <small className="adm-muted"> · {r.partner_id}</small> : null}</td>
-                <td className="num">{inr(r.amount)}</td><td><Status value={r.status} /></td></tr>
+                <td className="num">{inr(r.amount)}</td><td><Status value={r.status} /> <TestBadge on={r.is_test} /></td></tr>
             ))}</tbody></table>
           <p><Link to="/admin/payments">All payments →</Link></p>
         </section>
@@ -135,8 +142,9 @@ export function Payments({ user }) {
   const [params, setParams] = useSearchParams();
   const get = k => params.get(k) || "";
   const filters = { from: get("from") || istDate(-29), to: get("to") || istDate(0), status: get("status"), stage: get("stage"), category: get("category"),
-    partner: get("partner"), mode: get("mode"), min: get("min"), max: get("max"), q: get("q"), sort: get("sort") || "newest", size: get("size") || "25", page: get("page") || "1" };
-  const query = Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && !(k === "sort" && v === "newest") && !(k === "size" && v === "25")));
+    partner: get("partner"), mode: get("mode"), min: get("min"), max: get("max"), q: get("q"), sort: get("sort") || "newest", size: get("size") || "25", page: get("page") || "1",
+    test: get("test") || "live" };
+  const query = Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && !(k === "sort" && v === "newest") && !(k === "size" && v === "25") && !(k === "test" && v === "live")));
   const state = useAdminData(() => adminApi.payments(query), [params.toString()]);
   const [form, setForm] = useState({ q: filters.q, min: filters.min, max: filters.max });
   const [more, setMore] = useState(Boolean(filters.min || filters.max || filters.sort !== "newest" || filters.mode));
@@ -163,12 +171,17 @@ export function Payments({ user }) {
   return (
     <>
       <PageHead title={scope ? `${scopeName(scope)} payments` : "Payments"}>
-        {canCsv && <a className="adm-btn" href={csv({})} title="Everything matching the filters below">Download (CSV)</a>}
+        {canCsv && <a className="adm-btn" href={csv({})} title="Everything matching the filters below">{filters.test === "test" ? "Download test payments (CSV)" : "Download (CSV)"}</a>}
         {canCsv && filters.status !== "SUCCESS" && <a className="adm-btn adm-btn-quiet" href={csv({ status: "SUCCESS" })}>Paid only (CSV)</a>}
         <button type="button" className="adm-btn adm-btn-quiet" onClick={state.reload}>Refresh</button>
       </PageHead>
       {scope && <StatusGuide />}
       <section className="adm-card adm-filter-card" aria-label="Filters">
+        <div className="adm-filter-row">
+          <div className="adm-chips adm-test-switch" role="group" aria-label="Live or test payments">
+            {TEST_VIEWS.map(([v, t]) => <button key={v} type="button" className={`adm-chip${filters.test === v ? " on" : ""}${v === "test" ? " test" : ""}`} aria-pressed={filters.test === v} onClick={() => set({ test: v === "live" ? "" : v })}>{t}</button>)}
+          </div>
+        </div>
         <div className="adm-filter-row">
           <div className="adm-chips" role="group" aria-label="Date range">
             {presets().map(([name, from, to]) => {
@@ -207,6 +220,16 @@ export function Payments({ user }) {
           </div>
         )}
       </section>
+      {d && filters.test !== "live" && (
+        <div className={`adm-banner ${filters.test === "test" ? "warn" : "info"}`} role="status">
+          {filters.test === "test" ? <><strong>Showing partner test payments only.</strong> These are real Rs 1-10 SBI payments kept for reconciliation; they never count as a fee payment.</>
+            : <><strong>Showing live and test payments together.</strong> The totals below include test payments; test rows are marked TEST.</>}
+          {" "}<button type="button" className="adm-link" onClick={() => set({ test: "" })}>Live payments only</button>
+        </div>
+      )}
+      {d && filters.test === "live" && d.hidden > 0 && (
+        <p className="adm-test-note">{num(d.hidden)} partner test {d.hidden === 1 ? "payment matches" : "payments match"} these filters and {d.hidden === 1 ? "is" : "are"} not shown or counted. <button type="button" className="adm-link" onClick={() => set({ test: "test" })}>Show test payments</button></p>
+      )}
       {d && (
         <div className="adm-summary" role="group" aria-label="Totals for these filters">
           <button type="button" className={`adm-sum${!filters.status ? " on" : ""}`} onClick={() => set({ status: "" })}><span>All matching</span><strong>{num(d.total)}</strong><small>{d.from} to {d.to}</small></button>
@@ -223,14 +246,14 @@ export function Payments({ user }) {
           <div className="adm-table-wrap"><table className="adm-table adm-table-sticky">
             <thead><tr><th>Created (IST)</th><th>Order no.</th><th>Name / roll</th><th>For</th><th>Source</th><th className="num">Amount</th><th>Status</th><th>Mode</th><th>ATRN</th></tr></thead>
             <tbody>{d.rows.map(r => (
-              <tr key={r.merchantTxnId}>
+              <tr key={r.merchantTxnId} className={r.is_test ? "adm-row-test" : undefined}>
                 <td className="adm-nowrap">{when(r.createdAt)}</td>
                 <td><Link to={`/admin/payments/${r.merchantTxnId}`} className="adm-mono">{r.merchantTxnId}</Link> <Copy text={r.merchantTxnId} title="Copy order no." /></td>
                 <td>{r.student_name}<br /><small className="adm-muted">{r.student_roll}</small></td>
                 <td>{label(r.payment_category)}<br /><small className="adm-muted">{label(r.payment_type)}</small></td>
                 <td>{r.partner_id || "Portal"}{r.partner_ref && <><br /><small className="adm-muted">{r.partner_ref}</small></>}</td>
                 <td className="num">{inr(r.amount)}</td>
-                <td><Status value={r.status} />{r.clearance ? <><br /><Clearance c={r.clearance} /></> : r.bank_stage && <><br /><small className="adm-muted">{r.bank_stage}</small></>}</td>
+                <td><Status value={r.status} /><TestBadge on={r.is_test} />{r.clearance ? <><br /><Clearance c={r.clearance} /></> : r.bank_stage && <><br /><small className="adm-muted">{r.bank_stage}</small></>}</td>
                 <td>{r.payment_mode ? MODES[r.payment_mode] || r.payment_mode : <span className="adm-muted">—</span>}</td>
                 <td className="adm-mono">{r.bankTxnId ? <>{r.bankTxnId} <Copy text={r.bankTxnId} title="Copy ATRN" /></> : "—"}</td>
               </tr>
@@ -265,8 +288,8 @@ export function PaymentDetail({ user }) {
   if (!state.data) return <><PageHead title="Payment" /><Loading state={state} /></>;
   const { order: o, bank, clearance, charges, settlement, history } = state.data;
   const rows = [
-    ["Order no.", <><span className="adm-mono">{o.merchantTxnId}</span> <Copy text={o.merchantTxnId} title="Copy order no." /></>], ["Status", <Status value={o.status} />],
-    ["Amount (fee)", inr(o.amount)],
+    ["Order no.", <><span className="adm-mono">{o.merchantTxnId}</span> <Copy text={o.merchantTxnId} title="Copy order no." /></>], ["Status", <><Status value={o.status} /><TestBadge on={o.is_test} /></>],
+    [o.is_test ? "Amount (test)" : "Amount (fee)", o.is_test ? <>{inr(o.amount)}{o.test_fee ? <small className="adm-muted"> · stands in for the real fee of {inr(o.test_fee)}</small> : null}</> : inr(o.amount)],
     ["ATRN (SBI reference)", o.bankTxnId ? <><span className="adm-mono">{o.bankTxnId}</span> <Copy text={o.bankTxnId} title="Copy ATRN" /></> : "—"],
     ["Pay mode", o.payment_mode ? MODES[o.payment_mode] || o.payment_mode : "—"], ["Paid at (SBI)", bank?.transactionDate || "—"],
     ["Category", `${label(o.payment_category)} · ${label(o.payment_type)}`],
@@ -281,6 +304,9 @@ export function PaymentDetail({ user }) {
         <button type="button" className="adm-btn adm-btn-quiet" onClick={() => navigate(-1)}>← Back</button>
         {user.role === "admin" && !user.payment_scope && <button type="button" className="adm-btn" onClick={recheck} disabled={check?.busy}>{check?.busy ? "Asking SBI…" : "Re-check with SBI"}</button>}
       </PageHead>
+      {o.is_test && (
+        <div className="adm-banner warn" role="status"><strong>Partner test payment.</strong> A real SBI payment of {inr(o.amount)} made by {o.partner_id || "a partner"} to test its connection. It is not a fee payment: it does not pay the application and is left out of the fee totals and reports. Keep it for reconciliation with SBI's settlement report.</div>
+      )}
       {check && !check.busy && (
         <div className={`adm-banner ${check.error ? "bad" : "info"}`} role="status">
           {check.error || (check.after === check.before
@@ -346,6 +372,7 @@ export function Reports({ user }) {
       <PageHead title="Reports">
         {user.role === "admin" && <a className="adm-btn" href={adminApi.csvUrl({ ...range, status: "SUCCESS" })}>Download paid (CSV)</a>}
         {user.role === "admin" && <a className="adm-btn adm-btn-quiet" href={adminApi.csvUrl(range)}>All orders (CSV)</a>}
+        {user.role === "admin" && d?.tests?.length > 0 && <a className="adm-btn adm-btn-quiet" href={adminApi.csvUrl({ ...range, test: "test" })}>Test payments (CSV)</a>}
       </PageHead>
       <div className="adm-filters">
         <label>From<input type="date" value={range.from} max={range.to} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} /></label>
@@ -370,6 +397,14 @@ export function Reports({ user }) {
             <ReportTable title="Paid, by pay mode" rows={d.byMode} first="mode" />
             <section className="adm-card"><h2>Paid, by clearance (SBI)</h2><table className="adm-table"><thead><tr><th>Stage</th><th className="num">Orders</th><th className="num">Amount</th></tr></thead>
               <tbody>{(d.byStage || []).map(r => <tr key={r.stage || "none"}><td>{r.clearance ? <Clearance c={r.clearance} /> : <span className="adm-muted">Not checked yet</span>}</td><td className="num">{num(r.orders)}</td><td className="num">{inr(r.amount)}</td></tr>)}</tbody></table></section>
+            {d.tests?.length > 0 && (
+              <section className="adm-card adm-card-test"><h2>Partner test payments <span className="adm-pill test">TEST</span></h2>
+                <p className="adm-muted adm-small">Real Rs 1-10 SBI payments, left out of every total on this page. They appear in SBI's settlement report; match them here.</p>
+                <table className="adm-table"><thead><tr><th>Partner</th><th className="num">Orders</th><th className="num">Paid</th><th className="num">Amount paid</th></tr></thead>
+                  <tbody>{d.tests.map(r => <tr key={r.partner}><td>{r.partner}</td><td className="num">{num(r.orders)}</td><td className="num">{num(r.paid)}</td><td className="num">{inr(r.amount)}</td></tr>)}</tbody></table>
+                <p><Link to={`/admin/payments?test=test&from=${d.from}&to=${d.to}`}>See the test payments →</Link></p>
+              </section>
+            )}
             <section className="adm-card"><h2>By status</h2><table className="adm-table"><thead><tr><th>Status</th><th className="num">Orders</th><th className="num">Amount</th></tr></thead>
               <tbody>{d.byStatus.map(r => <tr key={r.status}><td><Status value={r.status} /></td><td className="num">{num(r.orders)}</td><td className="num">{inr(r.amount)}</td></tr>)}</tbody></table></section>
           </div>
@@ -473,6 +508,7 @@ export function Partners() {
                     <dt>Last order / paid</dt><dd>{when(p.lastOrder)} / {when(p.lastPaid)}</dd>
                     <dt>Last 7 days</dt><dd>{num(p.week.requests)} requests · {num(p.week.ok)} accepted · <span className={p.week.authFailures ? "adm-bad" : ""}>{num(p.week.authFailures)} key/signature failures</span></dd>
                     <dt>Orders (7 days)</dt><dd>{Object.keys(o).length ? Object.entries(o).map(([s, n]) => <span key={s} className="adm-inline"><Status value={s} /> {num(n)}</span>) : "None"}{p.week.paidAmount ? ` · ${inr(p.week.paidAmount)} paid` : ""}</dd>
+                    {p.week.tests && Object.keys(p.week.tests.orders).length > 0 && <><dt>Test payments (7 days) <span className="adm-pill test">TEST</span></dt><dd>{Object.entries(p.week.tests.orders).map(([s, n]) => <span key={s} className="adm-inline"><Status value={s} /> {num(n)}</span>)}{p.week.tests.paidAmount ? ` · ${inr(p.week.tests.paidAmount)} paid` : ""} <Link className="adm-small" to={`/admin/payments?test=test&partner=${p.id}`}>See them →</Link></dd></>}
                   </dl>
                   <Link to={`/admin/payments?partner=${p.id}`}>Their payments →</Link>
                 </section>

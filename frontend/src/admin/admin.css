@@ -203,3 +203,12 @@
   .adm-log-head { flex-wrap: wrap; }
   .adm-log-time { margin-left: 0; width: 100%; }
 }
+
+/* Partner test payments (Rs 1-10): always visibly apart from real fee payments. */
+.adm-pill.test { background: #fdecec; color: #9b1c1c; border-color: #e7a3a3; letter-spacing: .06em; }
+.adm-row-test td { background: #fff7f7; }
+.adm-row-test td:first-child { box-shadow: inset 3px 0 0 #c53030; }
+.adm-test-note { margin: .25rem 0 .75rem; padding: .45rem .75rem; border-left: 3px solid #c53030; background: #fff7f7; font-size: .88rem; border-radius: 4px; }
+.adm-chip.test.on { background: #9b1c1c; border-color: #9b1c1c; color: #fff; }
+.adm-card-test { border-top: 3px solid #c53030; }
+@media (forced-colors: active) { .adm-pill.test, .adm-row-test td:first-child { border: 1px solid CanvasText; } }

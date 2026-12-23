@@ -544,6 +544,7 @@ describe("test payments (Rs.1-10)", () => {
     const [data] = service.initiatePartner.mock.calls[0];
     expect(data.amount).toBe(1);
     expect(data.remarks).toMatch(/^\[TEST Rs\.1 for fee Rs\.15000\] 2 subjects x Rs\.7500; R20/);
+    expect(data.is_test).toBe(true);
     const bad = await signed("POST", "/api/payment/initiate", splsupple({ amount: 1, test_payment: true, regulation: "R99" }), { partner: "SPLSUPPLE" });
     expect(bad.status).toBe(400);
   });
@@ -564,6 +565,7 @@ describe("test payments (Rs.1-10)", () => {
     expect(prod.status).toBe(400); // without test_payment the real fee is required
     expect((await signed("POST", "/api/payment/initiate", splsupple(), { partner: "SPLSUPPLE" })).status).toBe(201);
     expect(service.initiatePartner.mock.calls.at(-1)[0].remarks).not.toMatch(/TEST/);
+    expect(service.initiatePartner.mock.calls.at(-1)[0].is_test).toBeUndefined();
   });
 
   test("the signed result and status check say test: true", async () => {
@@ -573,5 +575,13 @@ describe("test payments (Rs.1-10)", () => {
     const res = await request(app).post("/api/payment/success").type("form").send({ encData: "x" });
     const { claims } = await openReply(new URL(res.headers.location).searchParams.get("result"), "SPLSUPPLE");
     expect(claims.data).toMatchObject({ status: "SUCCESS", amount: "1.00", test: true });
+  });
+
+  test("an order marked is_test is a test in the status reply, whatever its remarks", async () => {
+    service.getPartnerOrder.mockResolvedValue({ merchantTxnId: ORDER, partner_id: "SPLSUPPLE", partner_ref: "SPL-1", amount: "1.00", status: "SUCCESS",
+      bankTxnId: "1", remarks: null, is_test: 1, gateway_response: JSON.stringify({ statusDescription: "Transaction Settled" }) });
+    const res = await signed("GET", `/api/payment/partner/status/${ORDER}`, undefined, { partner: "SPLSUPPLE" });
+    expect(res.status).toBe(200);
+    expect(res.body.test).toBe(true);
   });
 });

@@ -436,6 +436,25 @@ describe("payment filters", () => {
     expect(res.body.rows[0].email).not.toBe(ROW.email);
   });
 
+  test("live payments by default; test payments on their own or with everything, and the list says how many are hidden", async () => {
+    const cookie = cookieOf(await login());
+    db.Payment.findAndCountAll.mockResolvedValue({ rows: [{ ...ROW, is_test: 1 }], count: 1 });
+    db.Payment.findAll.mockResolvedValue([]);
+    db.Payment.count.mockResolvedValue(3);
+    let res = await request(app).get("/api/admin/payments").set("Cookie", cookie);
+    expect(db.Payment.findAndCountAll.mock.calls[0][0].where.is_test).toBe(false);
+    expect(db.Payment.count.mock.calls[0][0].where.is_test).toBe(true);
+    expect(res.body).toMatchObject({ test: "live", hidden: 3 });
+    expect(res.body.rows[0].is_test).toBe(true);
+    res = await request(app).get("/api/admin/payments?test=test").set("Cookie", cookie);
+    expect(db.Payment.findAndCountAll.mock.calls[1][0].where.is_test).toBe(true);
+    expect(db.Payment.count.mock.calls[1][0].where.is_test).toBe(false);
+    res = await request(app).get("/api/admin/payments?test=all").set("Cookie", cookie);
+    expect(db.Payment.findAndCountAll.mock.calls[2][0].where).not.toHaveProperty("is_test");
+    expect(res.body.hidden).toBe(0);
+    expect((await request(app).get("/api/admin/payments?test=maybe").set("Cookie", cookie)).status).toBe(400);
+  });
+
   test("bad filters are refused", async () => {
     const cookie = cookieOf(await login());
     for (const q of ["min=5000&max=10", "sort=random", "mode=up%20i", "size=1000"]) {
@@ -447,14 +466,15 @@ describe("payment filters", () => {
     const cookie = cookieOf(await login());
     db.Payment.findAll.mockResolvedValue([{ createdAt: new Date("2026-12-16T05:00:00Z"), merchantTxnId: "JNTUGVa1", bankTxnId: "A1", status: "SUCCESS", amount: "1.00",
       payment_mode: "UPI", payment_category: "ADMISSION", payment_type: "x", course: null, partner_id: null, partner_ref: null, student_roll: "21X", student_name: "N", remarks: null,
-      gateway_response: JSON.stringify({ statusDescription: "Payment In Clearing", serviceCharge: "0.01", gst: "0.00" }) }]);
-    const res = await request(app).get("/api/admin/payments.csv?mode=UPI&min=1").set("Cookie", cookie);
+      is_test: 1, gateway_response: JSON.stringify({ statusDescription: "Payment In Clearing", serviceCharge: "0.01", gst: "0.00" }) }]);
+    const res = await request(app).get("/api/admin/payments.csv?mode=UPI&min=1&test=all").set("Cookie", cookie);
     expect(res.status).toBe(200);
     expect(db.Payment.findAll.mock.calls[0][0].where).toMatchObject({ payment_mode: "UPI" });
+    expect(res.headers["content-disposition"]).toMatch(/-with-tests-/);
     const [head, row] = res.text.replace(/^\uFEFF/, "").split("\r\n");
-    expect(head.split(",").slice(-5)).toEqual(["Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled"]);
-    expect(row.split(",").slice(-5)).toEqual(["0.01", "0.00", "STUDENT", "1.01", "No"]);
-    expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "report.export", detail: expect.stringMatching(/mode=UPI min=1$/) }));
+    expect(head.split(",").slice(-6)).toEqual(["Test payment", "Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled"]);
+    expect(row.split(",").slice(-6)).toEqual(["Yes", "0.01", "0.00", "STUDENT", "1.01", "No"]);
+    expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "report.export", detail: expect.stringMatching(/test=all mode=UPI min=1$/) }));
   });
 
   test("payment detail shows charges, settlement and, to admins, who looked at or re-checked it", async () => {

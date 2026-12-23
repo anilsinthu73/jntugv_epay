@@ -8,6 +8,7 @@ const { Op } = require("sequelize");
 const logger = require("../utils/logger");
 const { logEncrypt, logDecrypt } = require("../utils/sbiCryptoLog");
 const { PROGRAMME_FEES } = require("../validators/paymentValidator");
+const testMode = require("../utils/partnerTestMode");
 const aes = new SBIChecksum();
 
 
@@ -257,6 +258,7 @@ async function createOrder(data, partner) {
       payment_type: data.payment_type,
       payment_category: data.payment_category,
       remarks: data.remarks ? String(data.remarks).slice(0, 255) : null,
+      is_test: Boolean(partner) && data.is_test === true, // only partner orders can be tests
       amount: data.amount,
       status: "INITIATED",
       partner_id: partner ? partner.id : null,
@@ -322,8 +324,8 @@ exports.initiate = async (data) => {
 // same partner_ref is not charged again. The student's browser is sent to checkout_url on this portal.
 exports.initiatePartner = async (data, partner) => {
   const paid = await Payment.findOne({
-    // A Rs.1-10 test payment (remarks "[TEST ...]") does not count as paying the application.
-    where: { partner_id: partner.id, partner_ref: partner.ref, status: "SUCCESS",
+    // A Rs.1-10 test payment does not count as paying the application.
+    where: { partner_id: partner.id, partner_ref: partner.ref, status: "SUCCESS", is_test: false,
       [Op.or]: [{ remarks: null }, { remarks: { [Op.notLike]: "[TEST%" } }] },
     attributes: ["merchantTxnId"],
   });
@@ -397,7 +399,7 @@ exports.checkout = async merchantTxnId => {
 // Partner fields of an order, used to send the student back with a signed result.
 exports.getPartnerOrder = merchantTxnId => Payment.findOne({
   where: { merchantTxnId },
-  attributes: ["merchantTxnId", "partner_id", "partner_ref", "partner_return_url", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "remarks", "updatedAt"],
+  attributes: ["merchantTxnId", "partner_id", "partner_ref", "partner_return_url", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "remarks", "is_test", "updatedAt"],
   raw: true,
 });
 
@@ -473,7 +475,7 @@ exports.getReceipt = async merchantTxnId => {
     where: { merchantTxnId },
     attributes: ["transaction_id", "merchantTxnId", "status", "amount", "currency", "payment_category", "payment_type",
       "student_roll", "student_name", "email", "mobile", "course", "current_year", "semester", "college_code",
-      "college_name", "branch_name", "bankTxnId", "payment_mode", "gateway_response", "remarks", "createdAt", "updatedAt"],
+      "college_name", "branch_name", "bankTxnId", "payment_mode", "gateway_response", "remarks", "is_test", "createdAt", "updatedAt"],
     raw: true,
   });
   if (!payment) return null;
@@ -482,6 +484,9 @@ exports.getReceipt = async merchantTxnId => {
   let bank = null;
   try { bank = gatewayResponse ? JSON.parse(gatewayResponse) : null; } catch { bank = null; }
   receipt.bank = bank?.source === "SBI_STATUS_QUERY" ? bank : null;
+  // Test payments: the receipt says so, with the real fee the Rs.1-10 stood in for.
+  receipt.is_test = testMode.isTest(payment);
+  receipt.test_fee = receipt.is_test ? testMode.testFeeOf(payment.remarks) : null;
 
   const [modelName, fields] = RECEIPT_DETAILS[payment.payment_category] || [];
   receipt.detail = modelName && db[modelName]

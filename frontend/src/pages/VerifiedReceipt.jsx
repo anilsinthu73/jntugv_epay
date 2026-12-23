@@ -107,10 +107,18 @@ export function ReceiptView({ record, onRefresh }) {
   // ATRN = SBI ePay's transaction reference: THE number for verifying this payment with SBI ePay.
   // The bank reference is only the payer's bank's own number and does not verify the payment.
   const atrn = bank.sbiReference || record.bankTxnId;
+  // Partner test payment (Rs 1-10): a real SBI payment, but never a fee receipt.
+  const test = record.is_test === true;
 
   return (
     <section className="receipt">
-      <article className={`receipt-doc tone-${state.tone}`} aria-labelledby="receipt-title">
+      <article className={`receipt-doc tone-${state.tone}${test ? " receipt-test" : ""}`} aria-labelledby="receipt-title">
+        {test && (
+          <div className="receipt-test-banner" role="note">
+            <strong>TEST PAYMENT – not a fee receipt</strong>
+            <span>A {formatINR(record.amount)} test of the payment connection{record.test_fee ? `, standing in for the real fee of ${formatINR(record.test_fee)}` : ""}. It does not pay any fee or application; the real fee must still be paid.</span>
+          </div>
+        )}
         <header className="receipt-letterhead">
           <img src="/jntugv-logo.png" alt={`${SITE.universityShort} seal`} width="64" height="64" />
           <div>
@@ -118,7 +126,7 @@ export function ReceiptView({ record, onRefresh }) {
             <p>Dwarapudi, Vizianagaram – 535003 · {SITE.websiteLabel}</p>
           </div>
           <div className="receipt-doc-title">
-            <b>{paid ? "e-Receipt" : state.doc}</b>
+            <b>{test ? "Test payment advice" : paid ? "e-Receipt" : state.doc}</b>
             <span>Online payment through {SITE.gateway}</span>
             <span>Date: {paidOn}</span>
           </div>

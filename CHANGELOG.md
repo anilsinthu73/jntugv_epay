@@ -4,6 +4,15 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Test payments kept apart
+- New `payments.is_test` column (migration `backend/migrations/2026-12-23-payments-is-test.sql`, run before the
+  restart), set for partner Rs 1-10 test payments; older test orders are marked from their "[TEST ...]" remarks.
+- Admin panel: Live / Test / All switch on Payments (live by default), red TEST badge, a note of hidden test
+  payments; Overview, Reports and Partners count live payments only and show test payments apart; CSV has a
+  "Test payment" column and is live-only by default.
+- Receipt page and its PDF: "TEST PAYMENT – not a fee receipt" banner and mark, with the real fee.
+- Partners: unchanged (`"test": true` in replies, results and status checks); the column now decides it.
+
 ### Admin panel
 - Side menu grouped into Payments, Monitoring and Portal.
 - Payments: date presets, pay mode, amount range, category list from the data, sort, page size, removable filter

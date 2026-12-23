@@ -358,6 +358,12 @@ img, svg { display: block; max-width: 100%; }
 
 /* ---------- Receipt ---------- */
 .receipt { max-width: 50rem; margin: 0 auto; }
+/* Partner test payment: a banner on screen and in print, and a diagonal mark, so it can never pass as a fee receipt. */
+.receipt-test-banner { display: flex; flex-direction: column; gap: .2rem; padding: .7rem 1rem; background: #fdecec; color: #7f1d1d; border-bottom: 2px solid #c53030; text-align: center; }
+.receipt-test-banner strong { font-size: 1.05rem; letter-spacing: .08em; }
+.receipt-test { position: relative; }
+.receipt-test::after { content: "TEST PAYMENT"; position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%) rotate(-24deg); font: 800 4.2rem/1 var(--sans, sans-serif); letter-spacing: .1em; color: rgba(197, 48, 48, .12); pointer-events: none; white-space: nowrap; }
+@media print { .receipt-test-banner { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .receipt-test::after { color: rgba(197, 48, 48, .16); -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 .receipt-doc { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); box-shadow: var(--shadow); }
 .receipt-letterhead { display: flex; align-items: center; gap: 1rem; padding: 1.5rem clamp(1.25rem, 4vw, 2.25rem); border-bottom: 3px double var(--gold-500); }
 .receipt-letterhead img { width: 4rem; height: 4rem; }

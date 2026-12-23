@@ -78,9 +78,9 @@ System log, Audit log) and **Portal** (Maintenance & notices, Contacts & mail). 
 
 | Page | Shows | Who |
 |---|---|---|
-| Overview | Paid today / 7 / 30 days, open payments, paid but not settled, API hits and misses (24 h), pending older than 7 days, latest payments, portal state | Admins, viewers |
+| Overview | Paid today / 7 / 30 days, open payments, paid but not settled, API hits and misses (24 h), pending older than 7 days, latest payments, portal state; partner test payments on a line of their own | Admins, viewers |
 | Payments | Filters (below), totals for the filter, the list with copy buttons for order no. and ATRN, and CSV of exactly what is filtered. A payment's page: order, settlement with SBI's stage, SBI charges and total paid, SBI's verification, admin activity on it (admins), "Re-check with SBI" (admins) | Admins, viewers, team accounts (own category) |
-| Reports | Collected per day, by fee category, by source, by pay mode, by status, by clearance; CSV for Finance | Admins, viewers (CSV: admins) |
+| Reports | Collected per day, by fee category, by source, by pay mode, by status, by clearance; partner test payments per partner, apart; CSV for Finance | Admins, viewers (CSV: admins) |
 | API traffic | Requests per hour/day, hits and misses per endpoint, misses by reason code, response times | Admins, viewers |
 | Partners | Each partner portal's keys, return address, requests and failures in 7 days, orders; this portal's own keys | Admins, viewers |
 | System log | Recent warnings and errors from the payment server (section 6) | Admins |
@@ -96,6 +96,18 @@ themselves when clicked; the filters are in the address, so a filtered list can 
 another admin. The totals strip (all, paid, open, not completed, refunded) counts everything the filter matches,
 not just the page, and filters by status when clicked. The CSV has the same rows, plus the SBI charge, GST, who
 paid it, total paid and whether SBI has settled it; it never has email or mobile numbers.
+
+**Live and test payments.** A partner's Rs 1-10 test payment (see partner-integration.md, "Test payments") is a
+real SBI payment, so it is kept in the `payments` table, marked `is_test = 1`. The panel keeps it apart:
+
+- Payments starts on **Live payments**; the switch above the filters shows **Test payments** only or **All**. In
+  the live view a note says how many test payments the filter hides. Test rows carry a red **TEST** badge.
+- Overview tiles, "paid, not settled yet", Reports totals and the partners' paid amounts count live payments
+  only; test payments are shown on their own line (Overview), in their own table (Reports) and per partner.
+- A test payment's page has a banner and shows the real fee it stood in for.
+- The CSV has a "Test payment" Yes/No column and follows the switch: live only by default (file name
+  `...-with-tests-...` or `...-test-...` otherwise). Finance matches the test rows to SBI's settlement report.
+- The student's receipt page (and its printed PDF) reads **"TEST PAYMENT – not a fee receipt"**.
 
 ## 3. Maintenance
 

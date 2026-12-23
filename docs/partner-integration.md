@@ -244,6 +244,10 @@ may pay a small real amount instead of the fee, to test the whole flow end to en
   count as paying the application: the real payment for the same application number is still accepted.
 - Without `test_payment`, the production rule applies unchanged (Special Supplementary: exactly 7500 x
   `subject_count`). Outside the test period, `test_payment: true` is refused with `403 PARTNER_TEST_DISABLED`.
+- Without `"test_payment": true` a small amount is a production request and is refused because it is not the
+  fee (for example `VALIDATION_ERROR` "Certificate fee does not match the selected certificate").
+- A test payment is real SBI money, so the University keeps it for reconciliation, marked as a test: its
+  receipt page reads "TEST PAYMENT – not a fee receipt", and it is left out of the University's fee totals.
 
 ## 5. Result on your return URL
 
