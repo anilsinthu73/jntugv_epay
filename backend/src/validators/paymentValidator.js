@@ -13,9 +13,9 @@ const isAcademicYear = v => {
 // Words that forms used to send when a value was unknown; never store them as data.
 const PLACEHOLDER = /^(unknown|n\/?a|null|undefined|-+)$/i;
 
-// Certificate fee schedule (authoritative). Degree certificates are applied for on the examination
-// portal (exams.jntugv.edu.in), which must send exactly these amounts; see docs/partner-integration.md.
-// Confirm amounts with the Examination branch / Finance.
+// Certificate fee schedule, for this portal's own forms. Partner portals (exams.jntugv.edu.in and others) own
+// and validate their own amounts: a partner's signed amount is accepted as sent and frozen on the order
+// (PartnerInitiateSchema below; see docs/partner-integration.md). Confirm amounts with the Examination branch / Finance.
 const CERTIFICATE_FEES = Object.freeze({
     OD_Post_Conv: 1500,
     OD_Pre_Conv: 3500,
@@ -39,7 +39,7 @@ const PROGRAMME_FEES = Object.freeze({
 });
 
 // Special supplementary examinations: a flat fee per subject (or per project), started only by the
-// Special Supplementary Examinations portal. amount must be SPECIAL_SUPPLY_FEE x subject_count.
+// Special Supplementary Examinations portal, which sets the amount itself (reference: SPECIAL_SUPPLY_FEE x subject_count).
 const SPECIAL_SUPPLY_FEE = 7500;
 const SPECIAL_SUPPLY_MAX_SUBJECTS = 20;
 const SPECIAL_SUPPLY_TYPES = Object.freeze({ SUBJECT: "Subject", PROJECT: "Project" });
@@ -48,7 +48,7 @@ const REGULATIONS = Object.freeze(["R09", "R13", "R16", "R19", "R20", "R23", "PC
 // Optional text field capped at its database column size (see src/models).
 const text = (max) => z.string().trim().max(max).optional();
 
-const PaymentInitiateSchema = z.object({
+const InitiateFields = z.object({
     // Required Base Fields for Payment ID creation
     student_roll: z.string().trim().min(1, "Student Roll Number is required").max(50),
     student_name: z.string().trim().min(1).max(100).regex(/^[^|\r\n]+$/, "Invalid character in name"),
@@ -102,7 +102,11 @@ const PaymentInitiateSchema = z.object({
     address: text(1000),
     // SBI gateway parameters (merchant ID, return URLs, split instructions, paymode, etc.)
     // are deliberately not accepted from the browser: the server builds them from .env.
-}).superRefine((data, ctx) => {
+});
+
+// partnerAmount: the amount comes from a partner portal's signed request. The partner owns and validates its
+// fees, so the amount is not checked against the fee tables here; every other rule still applies.
+const initiateSchema = ({ partnerAmount }) => InitiateFields.superRefine((data, ctx) => {
     const issue = (path, message) => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
 
     for (const field of ["college_code", "college_name", "branch_code", "branch_name", "course", "branch", "year", "semester"]) {
@@ -129,7 +133,7 @@ const PaymentInitiateSchema = z.object({
         const doc = DEGREE_DOCUMENTS[data.payment_subtype];
         if (!Object.hasOwn(CERTIFICATE_FEES, data.payment_subtype) || !doc) {
             issue("payment_subtype", "Select a valid certificate type");
-        } else if (data.amount !== CERTIFICATE_FEES[data.payment_subtype]) {
+        } else if (!partnerAmount && data.amount !== CERTIFICATE_FEES[data.payment_subtype]) {
             issue("amount", "Certificate fee does not match the selected certificate");
         }
         if (!PROGRAMMES[data.course]) {
@@ -151,7 +155,7 @@ const PaymentInitiateSchema = z.object({
         } else {
             const fee = Object.hasOwn(programme.fees, data.payment_subtype) ? programme.fees[data.payment_subtype] : null;
             if (!fee) issue("payment_subtype", `Fee must be one of ${Object.keys(programme.fees).join(", ")}`);
-            else if (data.amount !== fee.amount) issue("amount", `${fee.name} for ${data.course} is ${fee.amount}`);
+            else if (!partnerAmount && data.amount !== fee.amount) issue("amount", `${fee.name} for ${data.course} is ${fee.amount}`);
             if (!programme.applicationPattern.test(data.student_roll)) {
                 issue("student_roll", `Application number must look like ${data.course}-2027-0001`);
             }
@@ -164,7 +168,7 @@ const PaymentInitiateSchema = z.object({
         if (!data.regulation) issue("regulation", `Regulation is required (${REGULATIONS.join(", ")})`);
         if (!data.subject_count) {
             issue("subject_count", `Number of subjects is required (1-${SPECIAL_SUPPLY_MAX_SUBJECTS})`);
-        } else if (data.amount !== SPECIAL_SUPPLY_FEE * data.subject_count) {
+        } else if (!partnerAmount && data.amount !== SPECIAL_SUPPLY_FEE * data.subject_count) {
             issue("amount", `Fee must be ${SPECIAL_SUPPLY_FEE} x ${data.subject_count} = ${SPECIAL_SUPPLY_FEE * data.subject_count}`);
         }
     }
@@ -188,11 +192,17 @@ const PaymentInitiateSchema = z.object({
         const kind = SPECIAL_SUPPLY_TYPES[data.payment_subtype].toLowerCase();
         data.payment_type = data.payment_subtype;
         // What was paid for, kept on the order and shown on the receipt.
-        data.remarks = [`${data.subject_count} ${kind}${data.subject_count > 1 ? "s" : ""} x Rs.${SPECIAL_SUPPLY_FEE}`,
+        const count = `${data.subject_count} ${kind}${data.subject_count > 1 ? "s" : ""}`;
+        data.remarks = [partnerAmount ? count : `${count} x Rs.${SPECIAL_SUPPLY_FEE}`,
             data.regulation, data.remarks].filter(Boolean).join("; ").slice(0, 255);
     }
     return data;
 });
+
+// This portal's own forms: the amount must match the fee tables.
+const PaymentInitiateSchema = initiateSchema({ partnerAmount: false });
+// Partner portals: the partner's signed amount is taken as is (any positive INR amount, at most 2 decimals).
+const PartnerInitiateSchema = initiateSchema({ partnerAmount: true });
 
 // Extra fields a partner portal sends with a signed request (see utils/partnerAuth.js).
 const PartnerFieldsSchema = z.object({
@@ -203,6 +213,6 @@ const PartnerFieldsSchema = z.object({
 });
 
 module.exports = {
-    PaymentInitiateSchema, PartnerFieldsSchema, CERTIFICATE_FEES, PROGRAMME_FEES,
+    PaymentInitiateSchema, PartnerInitiateSchema, PartnerFieldsSchema, CERTIFICATE_FEES, PROGRAMME_FEES,
     SPECIAL_SUPPLY_FEE, SPECIAL_SUPPLY_MAX_SUBJECTS, REGULATIONS, CATALOG, isAcademicYear,
 };

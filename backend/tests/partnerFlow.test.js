@@ -184,10 +184,15 @@ describe("partner initiate", () => {
     expect(service.initiatePartner).not.toHaveBeenCalled();
   });
 
-  test("still enforces the certificate fee schedule", async () => {
-    const res = await signed("POST", "/api/payment/initiate", certificateRequest({ amount: 1 }));
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("VALIDATION_ERROR");
+  test("the partner owns the amount: its signed amount is taken as sent and frozen on the order", async () => {
+    service.initiatePartner.mockResolvedValue({ merchantTxnId: ORDER });
+    const res = await signed("POST", "/api/payment/initiate", certificateRequest({ amount: 300 }));
+    expect(res.status).toBe(201);
+    expect(res.body.amount).toBe("300.00");
+    expect(service.initiatePartner.mock.calls[0][0].amount).toBe(300);
+    const bad = await signed("POST", "/api/payment/initiate", certificateRequest({ amount: 0 }));
+    expect(bad.status).toBe(400);
+    expect(bad.body.details[0].path).toEqual(["amount"]);
   });
 
   test("may not collect other fee categories", async () => {
@@ -400,7 +405,7 @@ describe("CPDFCI partner (programme fees)", () => {
   });
 
   test.each([
-    ["wrong amount", { amount: 1 }, "amount"],
+    ["no amount", { amount: 0 }, "amount"],
     ["unknown fee", { payment_subtype: "HOSTEL" }, "payment_subtype"],
     ["bad application number", { student_roll: "20VV1A0501" }, "student_roll"],
     ["partner_ref not matching the fee", { partner_ref: "CPDFCI-2027-0001-CF" }, "partner_ref"],
@@ -445,7 +450,7 @@ describe("Special Supplementary Examinations partner", () => {
     expect(res.status).toBe(201);
     expect(res.body.amount).toBe("22500.00");
     expect(service.initiatePartner.mock.calls[0][0]).toMatchObject({
-      payment_category: "SPECIAL_SUPPLEMENTARY", payment_type: "SUBJECT", course: "MTECH", remarks: "3 subjects x Rs.7500; R20",
+      payment_category: "SPECIAL_SUPPLEMENTARY", payment_type: "SUBJECT", course: "MTECH", remarks: "3 subjects; R20",
     });
     expect(service.initiatePartner.mock.calls[0][1]).toMatchObject({ id: "SPLSUPPLE", ref: "SPL-2026-000045" });
   });
@@ -456,7 +461,7 @@ describe("Special Supplementary Examinations partner", () => {
   });
 
   test.each([
-    ["amount not a multiple of the subjects", { amount: 7500 }, "amount"],
+    ["a negative amount", { amount: -7500 }, "amount"],
     ["no subject count", { subject_count: undefined }, "subject_count"],
     ["too many subjects", { subject_count: 21, amount: 157500 }, "subject_count"],
     ["unknown regulation", { regulation: "R99" }, "regulation"],
@@ -540,10 +545,11 @@ describe("test payments (Rs.1-10)", () => {
   test("a test payment of 1-10 INR is accepted, marked, and every other field still checked", async () => {
     const res = await signed("POST", "/api/payment/initiate", splsupple({ amount: 1, test_payment: true }), { partner: "SPLSUPPLE" });
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ amount: "1.00", test: true, fee: "15000.00" });
+    expect(res.body).toMatchObject({ amount: "1.00", test: true });
+    expect(res.body).not.toHaveProperty("fee");
     const [data] = service.initiatePartner.mock.calls[0];
     expect(data.amount).toBe(1);
-    expect(data.remarks).toMatch(/^\[TEST Rs\.1 for fee Rs\.15000\] 2 subjects x Rs\.7500; R20/);
+    expect(data.remarks).toMatch(/^\[TEST Rs\.1\] 2 subjects; R20/);
     expect(data.is_test).toBe(true);
     const bad = await signed("POST", "/api/payment/initiate", splsupple({ amount: 1, test_payment: true, regulation: "R99" }), { partner: "SPLSUPPLE" });
     expect(bad.status).toBe(400);
@@ -562,7 +568,9 @@ describe("test payments (Rs.1-10)", () => {
     const exams = await signed("POST", "/api/payment/initiate", certificateRequest({ amount: 1, test_payment: true }));
     expect(exams.body.code).toBe("PARTNER_TEST_DISABLED");
     const prod = await signed("POST", "/api/payment/initiate", splsupple({ amount: 1 }), { partner: "SPLSUPPLE" });
-    expect(prod.status).toBe(400); // without test_payment the real fee is required
+    expect(prod.status).toBe(201); // without test_payment a small amount is a real payment of that amount
+    expect(service.initiatePartner.mock.calls.at(-1)[0]).toMatchObject({ amount: 1 });
+    expect(service.initiatePartner.mock.calls.at(-1)[0].is_test).toBeUndefined();
     expect((await signed("POST", "/api/payment/initiate", splsupple(), { partner: "SPLSUPPLE" })).status).toBe(201);
     expect(service.initiatePartner.mock.calls.at(-1)[0].remarks).not.toMatch(/TEST/);
     expect(service.initiatePartner.mock.calls.at(-1)[0].is_test).toBeUndefined();

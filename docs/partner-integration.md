@@ -98,6 +98,22 @@ Decrypt, verify the signature against our JWKS, then check `iss`, `aud`, `purpos
 | 401 | `PARTNER_REPLAY` | This `jti` has been used already. |
 | 401 | `PARTNER_UNKNOWN` | Unknown partner ID, or your public keys are not installed. |
 
+## Who owns the amount
+
+**Your portal owns the fee.** You work out and validate the amount (which certificate, how many subjects, late
+fees, concessions) and send it in the signed request. The payment portal does not check it against a fee table:
+it takes the signed `amount` as sent (any positive INR amount, at most 2 decimals), **freezes it on the order**,
+and sends exactly that amount to SBI ePay. After that nothing can change it:
+
+- The amount, order number, `partner_ref` and test flag of an order can never be changed; to charge a different
+  amount, send a new request. A new request for the same `partner_ref` cancels its earlier unpaid links.
+- The student sees and pays exactly that amount on SBI's page, and SBI's double verification must report the same
+  amount before the order is marked paid.
+- The reply, the signed result and the status check all carry the frozen `amount`. Check it against what you
+  stored before you mark the application paid.
+
+Because only your private key can sign a request, keep it safe: a request signed with your key is charged as sent.
+
 ## 1. Create a degree certificate payment (partner `EXAMS`)
 
 `POST https://pay.jntugv.edu.in/api/payment/initiate`. Fields in `data`:
@@ -107,7 +123,7 @@ Decrypt, verify the signature against our JWKS, then check `iss`, `aud`, `purpos
 | `payment_category` | yes | `CERTIFICATE` |
 | `payment_type` | yes | `CERTIFICATE` |
 | `payment_subtype` | yes | `OD_Post_Conv`, `OD_Pre_Conv`, `PC`, `CMM`, `MIGRATION` or `TRANSCRIPTS` |
-| `amount` | yes | Must equal the fee for that certificate (below), or the request is refused |
+| `amount` | yes | The fee your portal worked out, as a JSON number (e.g. `250`); charged exactly as sent |
 | `course` | yes | Programme code: `BTECH`, `MTECH`, `MCA`, `MBA`, `BPHARM`, `MPHARM`, `PHARMD`, `PHARMD_PB`, `PHD` |
 | `student_roll` | yes | Hall ticket number |
 | `student_name` | yes | No `\|` characters |
@@ -116,15 +132,16 @@ Decrypt, verify the signature against our JWKS, then check `iss`, `aud`, `purpos
 | `partner_ref` | yes | Your application number, 1–64 of `A–Z a–z 0–9 . _ / -`. Returned in the result. |
 | `return_url` | yes | Where to send the student afterwards: `https://exams.jntugv.edu.in/...` |
 
-Certificate fees (₹): OD after convocation 1500, OD before convocation 3500, PC 250, CMM 250, Migration 600,
-Transcripts 1000. Some certificates are not issued for every programme (for example, CMM for Ph.D.); those are refused.
+Current certificate fees (₹), for reference; your portal sets the amount: OD after convocation 1500, OD before
+convocation 3500, PC 250, CMM 250, Migration 600, Transcripts 1000. Some certificates are not issued for every
+programme (for example, CMM for Ph.D.); those are refused.
 
 Reply `data` (inside the encrypted reply; `status` is the HTTP status):
 
 | status | `data` | Meaning |
 |---|---|---|
 | 201 | `{ merchantTxnId, partner_ref, amount, checkout_url, expires_at }` | Store `merchantTxnId`, then redirect the student to `checkout_url` (valid 15 minutes). |
-| 400 | `{ code: "VALIDATION_ERROR", details: [...] }` | A field is wrong (e.g. amount does not match). |
+| 400 | `{ code: "VALIDATION_ERROR", details: [...] }` | A field is wrong (e.g. amount not a positive number). |
 | 403 | `{ code: "PARTNER_CATEGORY" }` | This fee type is not allowed for your partner ID. |
 | 409 | `{ code: "ALREADY_PAID", merchantTxnId }` | This `partner_ref` is already paid. Do not ask the student to pay again. |
 | 503 | `{ code: "PAYMENTS_UNAVAILABLE" \| "FEE_SETTLEMENT_UNAVAILABLE" }` | Payments are paused or not yet enabled. Try later. |
@@ -147,7 +164,7 @@ credentials and fields.
 |---|---|
 | `payment_category` | `PROGRAMME` |
 | `course` | `CPDFCI` |
-| `payment_subtype` | `REGISTRATION` (₹500) or `COURSE_FEE` (₹12,000); `amount` must match |
+| `payment_subtype` | `REGISTRATION` or `COURSE_FEE` (currently ₹500 and ₹12,000); `amount` is the fee you charge |
 | `student_roll` | Application number, e.g. `CPDFCI-2027-0001` |
 | `partner_ref` | Application number + `-REG` for registration or `-CF` for the course fee, e.g. `CPDFCI-2027-0001-REG` |
 | `student_name`, `email`, `mobile` | As above |
@@ -179,8 +196,8 @@ not start CPDFCI payments (403 `PARTNER_CATEGORY`).
 ## Special Supplementary Examinations portal (examination fees)
 
 The Special Supplementary Examinations application portal (`https://exams.jntugv.edu.in/specialsupple/apply`) uses
-the same flow, keys, message format, result and status check as above, with its own credentials and fields. The fee is ₹7,500 per
-subject (or per project).
+the same flow, keys, message format, result and status check as above, with its own credentials and fields. Your
+portal sets the fee (currently ₹7,500 per subject or project).
 
 | Item | Value |
 |---|---|
@@ -193,7 +210,7 @@ subject (or per project).
 | `payment_category` | `SPECIAL_SUPPLEMENTARY` |
 | `payment_subtype` | `SUBJECT` or `PROJECT` |
 | `subject_count` | Number of subjects (or projects) applied for, 1–20, as a JSON number |
-| `amount` | Exactly 7500 × `subject_count` |
+| `amount` | The fee your portal worked out for this application, charged exactly as sent |
 | `regulation` | `R09`, `R13`, `R16`, `R19`, `R20`, `R23` or `PCI` |
 | `course` | `MTECH`, `MBA`, `MCA`, `MPHARM`, `PHARMD`, `PHARMD_PB`, and `BTECH` / `BPHARM` when UG is open |
 | `student_roll` | Hall ticket number |
@@ -237,15 +254,13 @@ may pay a small real amount instead of the fee, to test the whole flow end to en
 ```
 
 - `amount` must be 1 to 10 INR (a number, at most 2 decimals). Every other field is checked exactly as in
-  production, including `subject_count`, `regulation` and `course`; the real fee is worked out and recorded.
-- The reply carries `"test": true`, `"fee"` (the real fee) and `"test_until"`. The signed result and status
-  checks carry `"test": true`.
+  production, including `subject_count`, `regulation` and `course`.
+- The reply carries `"test": true` and `"test_until"`. The signed result and status checks carry `"test": true`.
 - **Never mark a real application paid from a result with `"test": true`.** A successful test payment does not
   count as paying the application: the real payment for the same application number is still accepted.
-- Without `test_payment`, the production rule applies unchanged (Special Supplementary: exactly 7500 x
-  `subject_count`). Outside the test period, `test_payment: true` is refused with `403 PARTNER_TEST_DISABLED`.
-- Without `"test_payment": true` a small amount is a production request and is refused because it is not the
-  fee (for example `VALIDATION_ERROR` "Certificate fee does not match the selected certificate").
+- Outside the test period, `test_payment: true` is refused with `403 PARTNER_TEST_DISABLED`.
+- **Without `"test_payment": true`, a small amount is a real payment of that amount**, recorded and reported as a
+  fee payment. Always send the flag when you test.
 - A test payment is real SBI money, so the University keeps it for reconciliation, marked as a test: its
   receipt page reads "TEST PAYMENT – not a fee receipt", and it is left out of the University's fee totals.
 
@@ -475,6 +490,7 @@ your implementation against the live API with your test keys before go-live.
 ## Security notes
 
 - Call the API only from your server. Private keys never reach the browser, Git, email or logs.
-- The payment portal enforces the fees itself; a changed amount is refused.
+- Your portal owns and validates the fees; the payment portal charges the signed amount and freezes it on the
+  order. Anyone holding your private signing key could start payments of any amount: protect and rotate it.
 - The student pays on pay.jntugv.edu.in and SBI ePay only. Your portal never sees card or bank details.
 - Rotation and revocation: see [partner-key-policy.md](partner-key-policy.md).

@@ -4,6 +4,16 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Partners own their fee amounts
+- Partner portals (EXAMS, SPLSUPPLE, CPDFCI) work out and validate their own fees. The payment portal takes the
+  signed `amount` as sent (any positive INR amount, at most 2 decimals), freezes it on the order and sends
+  exactly that to SBI ePay. Every other field rule still applies. The portal's own forms keep the fee tables.
+- Frozen fields: an order's amount, currency, order number, category, partner, `partner_ref` and test flag can
+  never be changed after creation (refused with `PAYMENT_FROZEN`).
+- Test payments keep their window and the Rs 1-10 rule; the reply no longer carries `fee`. Without
+  `test_payment`, a small amount is a real payment of that amount.
+- Special Supplementary remarks now read "3 subjects; R19" (no per-subject fee).
+
 ### Test payments kept apart
 - New `payments.is_test` column (migration `backend/migrations/2026-12-23-payments-is-test.sql`, run before the
   restart), set for partner Rs 1-10 test payments; older test orders are marked from their "[TEST ...]" remarks.

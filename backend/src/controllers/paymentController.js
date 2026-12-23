@@ -2,7 +2,7 @@ const paymentService = require("../services/paymentService");
 const { issueReceipt, canReadReceipt } = require("../utils/receiptAccess");
 const logger = require("../utils/logger");
 
-const { PaymentInitiateSchema, PartnerFieldsSchema, PROGRAMME_FEES } = require("../validators/paymentValidator");
+const { PaymentInitiateSchema, PartnerInitiateSchema, PartnerFieldsSchema, PROGRAMME_FEES } = require("../validators/paymentValidator");
 const {
   openPartnerRequest, verifyPartnerToken, sealForPartner, allowedReturnUrl, resultUrl, partnerConfig, publicJwks,
   PARTNER_ONLY_CATEGORIES,
@@ -111,14 +111,14 @@ async function initiatePartnerPayment(req, res) {
           details: [{ code: "custom", message: `Test amount must be ${testMode.TEST_MIN} to ${testMode.TEST_MAX} INR`, path: ["amount"] }],
         });
       }
-      test = { amount: fields.amount, fee: testMode.productionFee(fields), until };
+      test = { until };
     } else if (fields.test_payment !== undefined && fields.test_payment !== false) {
       return reply(400, "VALIDATION_ERROR", "Validation Error", { details: [{ code: "custom", message: "test_payment must be true or false", path: ["test_payment"] }] });
     }
-    const data = PaymentInitiateSchema.parse(test && test.fee !== null ? { ...fields, amount: test.fee } : fields);
+    // The partner owns and validates the amount; it is taken as signed and frozen on the order.
+    const data = PartnerInitiateSchema.parse(fields);
     if (test) {
-      data.amount = test.amount;
-      data.remarks = testMode.testRemarks(test.amount, test.fee ?? "?", data.remarks);
+      data.remarks = testMode.testRemarks(data.amount, data.remarks);
       data.is_test = true;
     }
     const extra = PartnerFieldsSchema.parse(fields);
@@ -148,7 +148,7 @@ async function initiatePartnerPayment(req, res) {
       merchantTxnId,
       partner_ref: extra.partner_ref,
       amount: Number(data.amount).toFixed(2),
-      ...(test ? { test: true, fee: test.fee === null ? null : Number(test.fee).toFixed(2), test_until: test.until.toISOString() } : {}),
+      ...(test ? { test: true, test_until: test.until.toISOString() } : {}),
       checkout_url: `${base}/pay/${token}`,
       expires_at: expiresAt,
     });

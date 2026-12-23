@@ -74,5 +74,20 @@ module.exports = (sequelize, DataTypes) => {
     indexes: [{ fields: ["partner_id", "partner_ref"] }, { fields: ["status", "createdAt"] }, { fields: ["is_test", "createdAt"] }]
   });
 
+  // Frozen at creation: the amount the partner signed (or this portal's fee), its currency and the order's
+  // identity. SBI is sent exactly this amount, and SBI's double verification must match it. No code path may
+  // change them afterwards; a new amount needs a new order (a partner's new request supersedes unpaid links).
+  Payment.FROZEN_FIELDS = Object.freeze(["merchantTxnId", "amount", "currency", "payment_category", "partner_id", "partner_ref", "is_test"]);
+  const refuse = fields => {
+    const touched = fields.filter(f => Payment.FROZEN_FIELDS.includes(f));
+    if (touched.length) {
+      const error = new Error(`Payment fields are frozen after creation: ${touched.join(", ")}`);
+      error.code = "PAYMENT_FROZEN";
+      throw error;
+    }
+  };
+  Payment.addHook("beforeBulkUpdate", options => refuse(Object.keys(options.attributes || {})));
+  Payment.addHook("beforeUpdate", instance => refuse(instance.changed() || []));
+
   return Payment;
 };
