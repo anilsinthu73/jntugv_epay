@@ -4,6 +4,12 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Refund policy: escalation levels
+- Refund & Cancellation Policy sections 11 and 12: the E-Pay Portal confirms payment status but does not decide on
+  applications, refunds or disputes. Issues go to Level 1, the partner portal or University section the payer applied
+  through; Level 2, E-Pay Support (support.epay@jntugv.edu.in); Level 3, the Registrar. The plain-language summary says the same.
+- Policy pages: a web address in brackets no longer takes the closing bracket into its link.
+
 ### Payment policy pages redesigned
 - Privacy Policy, Terms & Conditions and Refund & Cancellation Policy now share one layout in the portal's design:
   navy heading with the effective date, a switcher between the three policies, a contents list that follows the

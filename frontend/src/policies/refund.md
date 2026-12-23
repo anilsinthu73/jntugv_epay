@@ -123,23 +123,23 @@ Any applicable banking or payment gateway charges shall be governed by the terms
 
 ### 11. Dispute Resolution
 
-Any dispute concerning online payments, refunds or transaction status shall initially be referred to the concerned University section or Finance Office.
+The JNTU-GV E-Pay Portal processes payments and confirms their status with the bank. It is not the authority that decides on applications, refunds or disputes. Payment issues, refund requests and disputes are handled in the following order:
 
-The University shall examine the matter based on transaction records, supporting documents, applicable University regulations and payment gateway confirmation.
+1. **Level 1: the partner portal or concerned University section.** Raise the issue first with the portal or section through which you applied and paid, for example the examination portal (https://exams.jntugv.edu.in) for degree certificates and special supplementary examinations, or the concerned University section for fees paid directly on this portal. Level 1 decides on the application, the fee and any refund eligibility.
+2. **Level 2: E-Pay Support.** If the issue concerns the payment itself (amount debited but not shown as paid, status pending, duplicate payment) or is not resolved at Level 1, write to support.epay@jntugv.edu.in. E-Pay Support verifies the transaction with the bank and payment gateway and confirms its status to you and to the Level 1 portal or section.
+3. **Level 3: the Registrar, JNTU-GV.** If the matter is still not resolved after Levels 1 and 2, it may be escalated to the Registrar, whose decision as the competent University authority shall be final, subject to applicable laws and statutory remedies.
 
-The decision of the competent University authority shall be final, subject to applicable laws and statutory remedies.
+Each level shall examine the matter based on transaction records, supporting documents, applicable University regulations and payment gateway confirmation. Please raise the issue at Level 1 first; an issue sent directly to a higher level may be returned to the appropriate level.
 
 ### 12. Contact Information
 
-For payment-related issues, refund requests and transaction clarification, users may contact:
+For payment-related issues, refund requests and transaction clarification, users may contact, in the order set out in Section 11:
 
-**Jawaharlal Nehru Technological University Gurajada, Vizianagaram (JNTU-GV)**  
-Dwarapudi, Vizianagaram, Andhra Pradesh – 535 003, India.
+1. **Level 1:** the partner portal or University section through which you applied and paid.
+2. **Level 2, E-Pay Support:** support.epay@jntugv.edu.in (website: https://pay.jntugv.edu.in).
+3. **Level 3, the Registrar:** Jawaharlal Nehru Technological University Gurajada, Vizianagaram (JNTU-GV), Dwarapudi, Vizianagaram, Andhra Pradesh – 535 003, India.
 
-**Email:** support.epay@jntugv.edu.in  
-**Website:** https://pay.jntugv.edu.in
-
-Users are requested to mention their Transaction ID, Payment Reference Number and relevant registration details in all payment-related communications.
+Users are requested to mention their Transaction ID, Payment Reference Number and relevant registration details in all payment-related communications, and, when escalating, the reply or reference received at the previous level.
 
 ### 13. Amendments to this Policy
 

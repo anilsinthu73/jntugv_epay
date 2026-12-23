@@ -17,6 +17,6 @@ export const policyLinks = [
   {
     key: "refund", href: "/refund-policy", label: "Refund & Cancellation Policy", short: "Refunds",
     description: "Refund eligibility, failed transactions, and cancellation conditions.",
-    summary: "If your account was debited and the portal shows a failed or pending payment, keep your transaction reference and verify the status before paying again. Refund eligibility depends on University rules and approval.",
+    summary: "If your account was debited and the portal shows a failed or pending payment, keep your transaction reference and verify the status before paying again. Refund eligibility depends on University rules and approval. Raise issues first with the portal or section you applied through, then E-Pay Support, then the Registrar (Section 11).",
   },
 ];

@@ -8,7 +8,8 @@ function headingId(heading) {
 }
 
 function inline(text) {
-  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|https:\/\/\S+|support\.epay@jntugv\.edu\.in)/g)
+  // A web address stops before a closing bracket or end-of-sentence punctuation.
+  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|https:\/\/[^\s)]*[^\s).,;:]|support\.epay@jntugv\.edu\.in)/g)
     .map((part, index) => {
       if (part.startsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
       if (part.startsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
