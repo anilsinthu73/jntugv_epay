@@ -4,6 +4,15 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Payment policy pages redesigned
+- Privacy Policy, Terms & Conditions and Refund & Cancellation Policy now share one layout in the portal's design:
+  navy heading with the effective date, a switcher between the three policies, a contents list that follows the
+  section being read (a sticky drop-down on phones), plain-language summary, readable line length, a link to the
+  other policies and a back-to-top button.
+- Terms & Conditions moved into `frontend/src/policies/terms.md` with its wording unchanged.
+- Policies can now be printed or saved as PDF (the receipt print rules used to print them blank).
+- Policy pages use the normal page layout again, so the maintenance banner also shows on them.
+
 ### About Us and Contributors redesign
 - About Us and Contributors rebuilt in the portal's own design: campus picture and the DMC logo from
   jntugv.edu.in, the Lead Developer's photo from anilsinthu.vercel.app (all served from this site, resized to WebP),

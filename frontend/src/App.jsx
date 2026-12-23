@@ -29,6 +29,7 @@ import { PolicyDocument } from "./pages/PolicyDocument";
 import { policiesVisible } from "./policies/policyConfig";
 import privacyDraft from "./policies/privacy.md?raw";
 import refundDraft from "./policies/refund.md?raw";
+import termsDraft from "./policies/terms.md?raw";
 import { TransactionHistory } from "./pages/TransactionHistory";
 import { HostelsForm } from "./pages/forms/HostelsForm";
 
@@ -55,8 +56,8 @@ export default function App() {
   if (/^\/admin(\/|$)/.test(pathname)) {
     return <Suspense fallback={null}><Routes><Route path="/admin/*" element={<AdminApp />} /></Routes></Suspense>;
   }
-  const full = /^\/(terms(?:-and-conditions)?|refund-policy|privacy-policy)\/?$/i.test(pathname) ||
-    (policiesVisible && /^\/privacy\/?$/i.test(pathname));
+  // Published policies use the normal page layout; only the old full-width Terms page (before approval) does not.
+  const full = !policiesVisible && /^\/terms(?:-and-conditions)?\/?$/i.test(pathname);
   return (
     <PortalLayout variant={full ? "full" : "page"}>
       <Routes>
@@ -79,11 +80,11 @@ export default function App() {
         <Route path="/about" element={<AboutUs />} />
         <Route path="/contributors" element={<Contributors />} />
         <Route path="/faq" element={<FAQ />} />
-        <Route path="/terms" element={<TermsAndConditions />} />
-        <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
-        <Route path="/privacy" element={policiesVisible ? <PolicyDocument draft={privacyDraft} /> : <PrivacyPolicy />} />
-        {policiesVisible && <Route path="/privacy-policy" element={<PolicyDocument draft={privacyDraft} />} />}
-        {policiesVisible && <Route path="/refund-policy" element={<PolicyDocument draft={refundDraft} />} />}
+        <Route path="/terms" element={policiesVisible ? <PolicyDocument draft={termsDraft} policy="terms" /> : <TermsAndConditions />} />
+        <Route path="/terms-and-conditions" element={policiesVisible ? <PolicyDocument draft={termsDraft} policy="terms" /> : <TermsAndConditions />} />
+        <Route path="/privacy" element={policiesVisible ? <PolicyDocument draft={privacyDraft} policy="privacy" /> : <PrivacyPolicy />} />
+        {policiesVisible && <Route path="/privacy-policy" element={<PolicyDocument draft={privacyDraft} policy="privacy" />} />}
+        {policiesVisible && <Route path="/refund-policy" element={<PolicyDocument draft={refundDraft} policy="refund" />} />}
         <Route path="/history" element={<TransactionHistory />} />
 
         {/* Payments */}
