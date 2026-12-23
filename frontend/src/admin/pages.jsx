@@ -505,6 +505,15 @@ export function Partners() {
                     <dt>Return address</dt><dd className="adm-mono">{p.returnOrigin}</dd>
                     <dt>Their keys</dt><dd>{p.keys ? <>sign {p.keys.sign.map(k => `${short(k.kid)} (${k.slot})`).join(", ")}<br />enc {p.keys.enc.map(k => `${short(k.kid)} (${k.slot})`).join(", ")}</> : p.keyError || "Not installed: requests are refused."}</dd>
                     <dt>Last request</dt><dd>{when(p.week.lastSeen)}</dd>
+                    <dt>Allowed servers</dt><dd>{p.network?.allowed?.length
+                      ? <>{p.network.allowed.map(a => <span key={a} className="adm-mono adm-inline">{a}</span>)} <span className={`adm-pill ${p.network.mode === "enforce" ? "good" : "warn"}`}>{p.network.mode === "enforce" ? "Enforced" : "Logging only"}</span></>
+                      : <span className="adm-muted">Not restricted (no PARTNER_{p.id}_ALLOWED_IPS)</span>}
+                      {p.network?.invalid?.length > 0 && <span className="adm-bad"> · ignored, not an address: {p.network.invalid.join(", ")}</span>}</dd>
+                    {p.network?.recent?.length > 0 && <><dt>Calls came from (since restart)</dt><dd>{p.network.recent.map(s => (
+                      <span key={s.address} className="adm-inline" title={`Last ${when(s.last)}`}><span className="adm-mono">{s.address}</span> {num(s.calls)}× {s.allowed === false
+                        ? <span className="adm-pill bad">{s.refused ? `refused ${num(s.refused)}` : "not on the list"}</span>
+                        : s.allowed ? <span className="adm-pill good">allowed</span> : null}</span>
+                    ))}</dd></>}
                     <dt>Last order / paid</dt><dd>{when(p.lastOrder)} / {when(p.lastPaid)}</dd>
                     <dt>Last 7 days</dt><dd>{num(p.week.requests)} requests · {num(p.week.ok)} accepted · <span className={p.week.authFailures ? "adm-bad" : ""}>{num(p.week.authFailures)} key/signature failures</span></dd>
                     <dt>Orders (7 days)</dt><dd>{Object.keys(o).length ? Object.entries(o).map(([s, n]) => <span key={s} className="adm-inline"><Status value={s} /> {num(n)}</span>) : "None"}{p.week.paidAmount ? ` · ${inr(p.week.paidAmount)} paid` : ""}</dd>

@@ -14,6 +14,12 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
   `test_payment`, a small amount is a real payment of that amount.
 - Special Supplementary remarks now read "3 subjects; R19" (no per-subject fee).
 
+### Partner network allowlist
+- `PARTNER_<ID>_ALLOWED_IPS` lists the server addresses (IPv4/IPv6, CIDR) that may call the partner API for a
+  partner; `PARTNER_IP_ALLOWLIST_MODE` is `log` (default: accepted, logged as `partner.source_ip.not_allowed`)
+  or `enforce` (refused with 403 `PARTNER_SOURCE_IP` before any key work). Unset = not restricted.
+- Admin panel, Partners: allowed servers, the mode, and the addresses calls came from since the last restart.
+
 ### SBI statuses
 - `INPROGRESS` (payment still being processed at SBI) is recognised as pending, without a warning.
 

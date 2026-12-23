@@ -19,6 +19,7 @@ const { publicServices } = require("../config/services");
 const { paymentCharges, settlementOf } = require("../utils/charges");
 const logBuffer = require("../utils/logBuffer");
 const { testFeeOf } = require("../utils/partnerTestMode");
+const partnerSource = require("../utils/partnerSource");
 
 const Payment = db.Payment;
 const STATUSES = ["INITIATED", "PENDING", "SUCCESS", "FAILED", "CANCELLED", "EXPIRED", "REFUNDED"];
@@ -405,6 +406,8 @@ exports.partners = wrap(async (req, res) => {
         tests: { orders: byStatus(tested), paidAmount: Number(tested.find(x => x.status === "SUCCESS")?.amount || 0) },
       },
       lastOrder: last.last_order || null, lastPaid: last.last_paid || null,
+      // Network allowlist: which server addresses may call for this partner, and where recent calls came from.
+      network: partnerSource.describe(id),
     };
   });
   res.json({ pay, partners, unknownPartnerRequests: Number(traffic.find(x => x.partner_id === "UNKNOWN")?.hits || 0) });

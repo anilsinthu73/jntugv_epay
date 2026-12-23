@@ -86,8 +86,9 @@ async function openReply(jwe, partner = "EXAMS", payKey = PAY.sign.publicKey) {
   return { claims: JSON.parse(dec.decode(payload)), header: protectedHeader };
 }
 
-async function send(method, urlPath, message, partner) {
+async function send(method, urlPath, message, partner, ip) {
   let req = request(app)[method.toLowerCase()](urlPath).set("X-Partner-Id", partner);
+  if (ip) req = req.set("X-Real-IP", ip); // as nginx passes it (trusted from loopback only)
   req = method === "GET" ? req.set("Authorization", `Bearer ${message}`) : req.set("Content-Type", "application/jose").send(message);
   const res = await req;
   if (!String(res.headers["content-type"] || "").startsWith("application/jose")) return { status: res.status, body: res.body, plain: true };
@@ -99,7 +100,7 @@ async function send(method, urlPath, message, partner) {
 /** A signed (and, for POST, encrypted) partner request; the reply is decrypted and verified. */
 async function signed(method, urlPath, data, opts = {}) {
   const partner = opts.partner || "EXAMS";
-  return send(method, urlPath, await buildMessage(method, urlPath, data, opts), partner);
+  return send(method, urlPath, await buildMessage(method, urlPath, data, opts), partner, opts.ip);
 }
 
 beforeEach(() => {
@@ -591,5 +592,40 @@ describe("test payments (Rs.1-10)", () => {
     const res = await signed("GET", `/api/payment/partner/status/${ORDER}`, undefined, { partner: "SPLSUPPLE" });
     expect(res.status).toBe(200);
     expect(res.body.test).toBe(true);
+  });
+});
+
+describe("network allowlist (PARTNER_<ID>_ALLOWED_IPS)", () => {
+  const partnerSource = require("../src/utils/partnerSource");
+  beforeEach(() => {
+    process.env.PARTNER_EXAMS_ALLOWED_IPS = "203.0.113.10";
+    service.initiatePartner.mockResolvedValue({ merchantTxnId: ORDER });
+    partnerSource.reset();
+  });
+  afterAll(() => { delete process.env.PARTNER_EXAMS_ALLOWED_IPS; delete process.env.PARTNER_IP_ALLOWLIST_MODE; });
+
+  test("log mode: a call from another server is accepted but recorded as not on the list", async () => {
+    delete process.env.PARTNER_IP_ALLOWLIST_MODE;
+    const res = await signed("POST", "/api/payment/initiate", certificateRequest(), { ip: "198.51.100.20" });
+    expect(res.status).toBe(201);
+    expect(partnerSource.describe("EXAMS").recent[0]).toMatchObject({ address: "198.51.100.20", allowed: false, verified: true });
+  });
+
+  test("enforce mode: another server is refused before any key work; the listed server is accepted", async () => {
+    process.env.PARTNER_IP_ALLOWLIST_MODE = "enforce";
+    const refused = await signed("POST", "/api/payment/initiate", certificateRequest(), { ip: "198.51.100.20" });
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe("PARTNER_SOURCE_IP");
+    expect(service.initiatePartner).not.toHaveBeenCalled();
+    const status = await signed("GET", `/api/payment/partner/status/${ORDER}`, undefined, { ip: "198.51.100.20" });
+    expect(status.status).toBe(403);
+    const ok = await signed("POST", "/api/payment/initiate", certificateRequest(), { ip: "203.0.113.10" });
+    expect(ok.status).toBe(201);
+  });
+
+  test("a forged X-Real-IP from outside nginx is not trusted", () => {
+    const { clientIp } = require("../src/middleware/rateLimit");
+    expect(clientIp({ socket: { remoteAddress: "198.51.100.20" }, headers: { "x-real-ip": "203.0.113.10" } })).toBe("198.51.100.20");
+    expect(clientIp({ socket: { remoteAddress: "127.0.0.1" }, headers: { "x-real-ip": "203.0.113.10" } })).toBe("203.0.113.10");
   });
 });

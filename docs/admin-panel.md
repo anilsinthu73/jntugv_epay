@@ -82,7 +82,7 @@ System log, Audit log) and **Portal** (Maintenance & notices, Contacts & mail). 
 | Payments | Filters (below), totals for the filter, the list with copy buttons for order no. and ATRN, and CSV of exactly what is filtered. A payment's page: order, settlement with SBI's stage, SBI charges and total paid, SBI's verification, admin activity on it (admins), "Re-check with SBI" (admins) | Admins, viewers, team accounts (own category) |
 | Reports | Collected per day, by fee category, by source, by pay mode, by status, by clearance; partner test payments per partner, apart; CSV for Finance | Admins, viewers (CSV: admins) |
 | API traffic | Requests per hour/day, hits and misses per endpoint, misses by reason code, response times | Admins, viewers |
-| Partners | Each partner portal's keys, return address, requests and failures in 7 days, orders; this portal's own keys | Admins, viewers |
+| Partners | Each partner portal's keys, return address, allowed servers (network allowlist, logging or enforced) and the addresses its calls came from since the last restart, requests and failures in 7 days, orders; this portal's own keys | Admins, viewers |
 | System log | Recent warnings and errors from the payment server (section 6) | Admins |
 | Audit log | Every admin action, with filters, paging and CSV | Admins |
 | Maintenance & notices | Pause now, schedule a window, portal announcement, upcoming and past windows with their mails (section 3) | Admins change; viewers see |

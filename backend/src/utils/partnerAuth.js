@@ -22,6 +22,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, createPrivateKey, createPublicKey, randomUUID } = require("node:crypto");
 const jose = require("jose");
+const partnerSource = require("./partnerSource");
+const { clientIp } = require("../middleware/rateLimit");
 
 const AUDIENCE = "pay.jntugv.edu.in";
 const MAX_SKEW_SECONDS = 300;
@@ -126,6 +128,14 @@ function partnerConfig(id) {
 
 /* ------------------------- incoming messages ------------------------- */
 
+// Network allowlist (utils/partnerSource.js): in enforce mode a call from an address outside the partner's
+// PARTNER_<ID>_ALLOWED_IPS is refused here, before any decryption or signature work.
+function sourceCheck(partner, req) {
+  const result = partnerSource.checkSource(partner.id, clientIp(req));
+  if (result.refuse) throw new PartnerAuthError("PARTNER_SOURCE_IP", "Calls for this partner are not accepted from this network address.", 403);
+  return result;
+}
+
 // jti values already used, kept until they could no longer pass the time checks.
 const seen = new Map();
 setInterval(() => {
@@ -176,6 +186,7 @@ async function verifyClaims(partner, jws, { method, path: urlPath }, now) {
 async function openPartnerRequest(req, now = Date.now()) {
   const partner = partnerConfig(req.get("X-Partner-Id"));
   if (!partner) throw new PartnerAuthError("PARTNER_UNKNOWN", "Unknown or unconfigured partner.");
+  const source = sourceCheck(partner, req);
   const body = typeof req.body === "string" ? req.body.trim() : "";
   if (!req.is("application/jose") || !body) {
     throw new PartnerAuthError("PARTNER_ENCRYPTION_REQUIRED", "Send the request as Content-Type: application/jose (JWE).", 400);
@@ -190,6 +201,7 @@ async function openPartnerRequest(req, now = Date.now()) {
 
   const jws = new TextDecoder().decode(opened.result.plaintext);
   const { claims, signKid } = await verifyClaims(partner, jws, { method: req.method, path: req.originalUrl.split("?")[0] }, now);
+  partnerSource.noteVerified(partner.id, clientIp(req), source.allowed);
   if (!claims.data || typeof claims.data !== "object" || Array.isArray(claims.data)) {
     throw new PartnerAuthError("PARTNER_CLAIMS", "data must be an object with the request fields.", 400);
   }
@@ -200,9 +212,11 @@ async function openPartnerRequest(req, now = Date.now()) {
 async function verifyPartnerToken(req, now = Date.now()) {
   const partner = partnerConfig(req.get("X-Partner-Id"));
   if (!partner) throw new PartnerAuthError("PARTNER_UNKNOWN", "Unknown or unconfigured partner.");
+  const source = sourceCheck(partner, req);
   const match = /^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.get("Authorization") || "");
   if (!match) throw new PartnerAuthError("PARTNER_SIGNATURE", "Authorization: Bearer <JWS> is required.");
   const { signKid } = await verifyClaims(partner, match[1], { method: req.method, path: req.originalUrl.split("?")[0] }, now);
+  partnerSource.noteVerified(partner.id, clientIp(req), source.allowed);
   return { partner, signKid };
 }
 

@@ -487,6 +487,21 @@ async function initiate(fields) {
 PHP: use `web-token/jwt-framework` (JWS ES256, JWE ECDH-ES+A256KW / A256GCM) with the same headers and claims. Check
 your implementation against the live API with your test keys before go-live.
 
+## Network allowlist (your server's address)
+
+Besides the signature, the payment portal can accept your API calls only from your own servers. It checks the
+public IP address of **the machine that makes the API call** (your backend server, as our web server sees it).
+That is not necessarily the address your website's name points to: a server behind a NAT, a load balancer or a
+cloud outbound gateway calls from that gateway's address.
+
+- Send the Software Development Cell the public outgoing IPv4/IPv6 addresses (or CIDR ranges) of every server
+  that calls `/api/payment/initiate` or the status check, in production **and** while testing. Find one with
+  `curl -4 https://ifconfig.me` run on that server.
+- Calls from other addresses are first only logged; once your addresses are confirmed they are refused with
+  `403 PARTNER_SOURCE_IP`. Tell us before you move servers or change providers.
+- Students' browsers are never checked: they open `checkout_url` from anywhere. Your `return_url` must still be
+  on your registered HTTPS origin.
+
 ## Security notes
 
 - Call the API only from your server. Private keys never reach the browser, Git, email or logs.
