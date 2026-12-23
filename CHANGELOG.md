@@ -4,6 +4,12 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Credits and Contributors page
+- Footer: "Designed and developed by Anil Sinthu" (linked to https://anilsinthu.vercel.app) and "Maintained by
+  the Digital Monitoring Cell (DMC), JNTU-GV", with a link to the new Contributors page.
+- About Us: new Credits section. New `/contributors` page: design and development, maintaining authority,
+  guidance and approval, and the six build phases. Credit names live in `frontend/src/config/site.js`.
+
 ### Partners own their fee amounts
 - Partner portals (EXAMS, SPLSUPPLE, CPDFCI) work out and validate their own fees. The payment portal takes the
   signed `amount` as sent (any positive INR amount, at most 2 decimals), freezes it on the order and sends

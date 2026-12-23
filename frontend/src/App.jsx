@@ -21,6 +21,7 @@ import { PageDisabled } from "./pages/PageDisabled";
 import { NotFound } from "./pages/NotFound";
 import { ContactUs } from "./pages/ContactUs";
 import { AboutUs } from "./pages/AboutUs";
+import { Contributors } from "./pages/Contributors";
 import { FAQ } from "./pages/FAQ";
 import { TermsAndConditions } from "./pages/TermsAndConditions";
 import { PrivacyPolicy } from "./pages/PrivacyPolicy";
@@ -76,6 +77,7 @@ export default function App() {
         <Route path="/pgcp" element={<Navigate to="/certificate-courses" replace />} />
         <Route path="/contact" element={<ContactUs />} />
         <Route path="/about" element={<AboutUs />} />
+        <Route path="/contributors" element={<Contributors />} />
         <Route path="/faq" element={<FAQ />} />
         <Route path="/terms" element={<TermsAndConditions />} />
         <Route path="/terms-and-conditions" element={<TermsAndConditions />} />

@@ -27,6 +27,7 @@ export function Footer() {
           <Link to="/">All payment services</Link>
           <Link to="/history">Transaction history</Link>
           <Link to="/about">About the portal</Link>
+          <Link to="/contributors">Contributors</Link>
           <a href={SITE.website} target="_blank" rel="noopener noreferrer">University website ↗</a>
         </nav>
         <nav aria-label="Payment policies">
@@ -42,7 +43,11 @@ export function Footer() {
       </div>
       <div className="footer-bar">
         <div className="container">
-          <span>© {new Date().getFullYear()} {SITE.universityShort}. All rights reserved. Designed, developed and maintained by <strong>{SITE.developer}</strong>.</span>
+          <span>
+            © {new Date().getFullYear()} {SITE.universityShort}. All rights reserved. Designed and developed by{" "}
+            <a href={SITE.leadDeveloperUrl} target="_blank" rel="noopener noreferrer"><strong>{SITE.leadDeveloper}</strong></a>.
+            Maintained by the <strong>{SITE.maintainer}</strong>. <Link to="/contributors">Contributors</Link>
+          </span>
           <span className="sbi-mark"><Icon name="lock" />Payments processed by {SITE.gateway}</span>
         </div>
       </div>

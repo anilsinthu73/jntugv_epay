@@ -1,5 +1,7 @@
 import { PageHero } from "../components/PageHero";
 import React from "react";
+import { Link } from "react-router-dom";
+import { SITE } from "../config/site";
 
 export function AboutUs() {
   return (
@@ -74,6 +76,24 @@ export function AboutUs() {
         <p className="text-sm text-gray-700 leading-relaxed">
           To empower students, scholars, and institutions through secure, transparent, and modern digital services,
           fostering the University’s vision of digital transformation and academic excellence.
+        </p>
+      </section>
+
+      {/* CREDITS */}
+      <section className="bg-white rounded-2xl shadow-sm border p-6 mb-10">
+        <h3 className="text-lg font-semibold text-gray-900 mb-3">Credits</h3>
+        <ul className="list-disc ml-6 space-y-2 text-sm text-gray-700">
+          <li>
+            Designed and developed by{" "}
+            <a href={SITE.leadDeveloperUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+              <strong>{SITE.leadDeveloper}</strong>
+            </a>, Lead Developer and lead contributor.
+          </li>
+          <li>Maintained by the <strong>{SITE.maintainer}</strong>.</li>
+          <li>Payment gateway: <strong>{SITE.gateway}</strong>, State Bank of India.</li>
+        </ul>
+        <p className="text-sm text-gray-700 mt-3">
+          <Link to="/contributors" className="text-blue-700 underline">See everyone who built and runs the portal</Link>.
         </p>
       </section>
 

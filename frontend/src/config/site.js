@@ -7,6 +7,10 @@ export const SITE = {
   websiteLabel: "jntugv.edu.in",
   supportEmail: "support.epay@jntugv.edu.in",
   developer: "Software Development Cell, JNTU-GV",
+  // Credits shown in the footer, on About Us and on the Contributors page.
+  leadDeveloper: "Anil Sinthu",
+  leadDeveloperUrl: "https://anilsinthu.vercel.app",
+  maintainer: "Digital Monitoring Cell (DMC), JNTU-GV",
   gateway: "SBI ePay",
   // Examination and degree-certificate fees are applied for and paid from the examination portal.
   examsPortal: "https://exams.jntugv.edu.in",
