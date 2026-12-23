@@ -15,10 +15,15 @@ describe("SBI status word -> portal status", () => {
     ["FAIL", "FAILED"], ["FAILED", "FAILED"],
     ["ABORT", "CANCELLED"], ["ABORTED", "CANCELLED"], ["CANCELLED", "CANCELLED"],
     ["PENDING", "PENDING"], ["REFUNDED", "REFUNDED"],
-    ["BOOKED", "PENDING"], ["", "PENDING"], [undefined, "PENDING"],
+    ["BOOKED", "PENDING"], ["INPROGRESS", "PENDING"], ["IN_PROGRESS", "PENDING"], ["", "PENDING"], [undefined, "PENDING"],
   ])("%s -> %s (unknown words are never treated as paid)", (word, status) => {
     expect(mapBankStatus(word)).toBe(status);
   });
+});
+
+test("INPROGRESS (payment still being processed at SBI) is a known word: pending, without a warning", () => {
+  expect(isKnownStatus("INPROGRESS")).toBe(true);
+  expect(mapBankStatus("INPROGRESS")).toBe("PENDING");
 });
 
 test("NEFT/RTGS BOOKED (Transaction Booked) is a known word: pending, without an unrecognised-status warning", () => {

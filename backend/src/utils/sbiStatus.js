@@ -11,6 +11,8 @@ const STATUS_MAP = {
   PENDING: "PENDING",
   // NEFT/RTGS: SBI has booked the transfer ("Transaction Booked") and waits for the money to arrive.
   BOOKED: "PENDING",
+  // The student is still on SBI's page or the payment is being processed (e.g. a UPI request awaiting approval).
+  INPROGRESS: "PENDING", IN_PROGRESS: "PENDING",
   REFUNDED: "REFUNDED",
 };
 

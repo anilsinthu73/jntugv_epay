@@ -14,6 +14,9 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
   `test_payment`, a small amount is a real payment of that amount.
 - Special Supplementary remarks now read "3 subjects; R19" (no per-subject fee).
 
+### SBI statuses
+- `INPROGRESS` (payment still being processed at SBI) is recognised as pending, without a warning.
+
 ### Test payments kept apart
 - New `payments.is_test` column (migration `backend/migrations/2026-12-23-payments-is-test.sql`, run before the
   restart), set for partner Rs 1-10 test payments; older test orders are marked from their "[TEST ...]" remarks.

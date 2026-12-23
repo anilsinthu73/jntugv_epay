@@ -77,7 +77,7 @@ Each run:
 4. If SBI cannot be reached, the order is left as it is and tried again an hour later.
 
 SBI status words: `SUCCESS` (also `PAID`) → `SUCCESS`; `FAIL` → `FAILED`; `ABORT` → `CANCELLED`; `PENDING` and
-`BOOKED` ("Transaction Booked": a NEFT/RTGS transfer SBI is waiting for) → `PENDING`; `REFUNDED` → `REFUNDED`; "No Records Found" → `EXPIRED` for an unpaid order. Any other word is kept as
+`BOOKED` ("Transaction Booked": a NEFT/RTGS transfer SBI is waiting for) → `PENDING`; `INPROGRESS` (the payment is still being processed at SBI, e.g. a UPI request not yet approved) → `PENDING`; `REFUNDED` → `REFUNDED`; "No Records Found" → `EXPIRED` for an unpaid order. Any other word is kept as
 `PENDING` (never treated as paid) and logged as `payment.bank_status.unrecognised`; a new `SUCCESS` description is
 logged as `payment.bank_stage.unrecognised`. Mapping: `backend/src/utils/sbiStatus.js`.
 
