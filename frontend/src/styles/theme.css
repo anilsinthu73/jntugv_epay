@@ -102,7 +102,7 @@ img, svg { display: block; max-width: 100%; }
 .mainnav { display: flex; align-items: center; gap: .25rem; }
 .mainnav a {
   display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 .85rem;
-  border-radius: var(--radius-sm); color: #dfe8f0; font-size: .9rem; font-weight: 600; text-decoration: none;
+  border-radius: var(--radius-sm); color: #dfe8f0; font-size: .9rem; font-weight: 600; text-decoration: none; white-space: nowrap;
 }
 .mainnav a:hover { background: rgba(255,255,255,.08); color: #fff; }
 .mainnav a[aria-current="page"] { color: #fff; box-shadow: inset 0 -2px 0 var(--gold-300); border-radius: 0; }
@@ -529,3 +529,53 @@ img, svg { display: block; max-width: 100%; }
 .pay-methods ol { margin: .6rem 0 .4rem; padding-left: 1.3rem; display: grid; gap: .3rem; }
 .pay-methods-charge { color: var(--muted); }
 .pay-methods p { margin: 0; color: var(--muted); font-size: .85rem; }
+
+/* ---------- About, Contributors (information pages) ---------- */
+.info-page { max-width: 64rem; margin: 0 auto; display: grid; gap: 1.25rem; }
+.info-page > .page-hero { margin-bottom: 0; }
+.info-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: clamp(1.1rem, 3.5vw, 2rem); }
+.info-card h2 { margin: 0 0 .6rem; font-family: var(--serif); font-size: clamp(1.15rem, 2.2vw, 1.4rem); color: var(--navy-900); }
+.info-card p { margin: 0 0 .85rem; color: #33475a; line-height: 1.6; }
+.info-card a:not(.btn) { color: var(--navy-700); }
+.info-card-accent { border-left: 5px solid var(--gold-500); background: #fffdf7; }
+.info-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+.info-foot { margin: 1rem 0 0 !important; color: var(--muted) !important; font-size: .9rem; }
+.info-banner { position: relative; margin: 0; overflow: hidden; border-radius: var(--radius-lg); box-shadow: var(--shadow); background: var(--navy-100); }
+.info-banner img { display: block; width: 100%; height: clamp(11rem, 32vw, 20rem); object-fit: cover; object-position: center 8%; }
+.info-banner figcaption { position: absolute; inset: auto 0 0 0; padding: 1.5rem 1.25rem .8rem; background: linear-gradient(transparent, rgba(7, 26, 44, .78)); color: #fff; font-family: var(--serif); font-size: clamp(.85rem, 1.8vw, 1rem); }
+.feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.feature-grid li { display: grid; grid-template-columns: auto 1fr; column-gap: .8rem; row-gap: .15rem; padding: .95rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--navy-50); font-size: .9rem; color: var(--muted); }
+.feature-grid strong { color: var(--ink); }
+.feature-grid li > span:last-child { grid-column: 2; }
+.feature-icon { grid-row: span 2; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--navy-800); color: var(--gold-300); }
+.tick-list { margin: 0 0 1rem; padding: 0; list-style: none; display: grid; gap: .45rem; color: #33475a; font-size: .92rem; }
+.tick-list li { position: relative; padding-left: 1.5rem; }
+.tick-list li::before { content: ""; position: absolute; left: .1rem; top: .45em; width: .7rem; height: .4rem; border-left: 2px solid var(--success); border-bottom: 2px solid var(--success); transform: rotate(-45deg); }
+.credits-strip { display: flex; align-items: center; gap: 1.5rem; }
+.credits-people { display: flex; flex: none; }
+.avatar { width: 4.5rem; height: 4.5rem; border-radius: 50%; object-fit: cover; border: 3px solid #fff; box-shadow: 0 0 0 2px var(--gold-500); background: #fff; }
+.avatar + .avatar { margin-left: -1rem; }
+.avatar-logo { object-fit: contain; padding: .2rem; border-radius: var(--radius); }
+.person-card { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.person-photo { width: 6.5rem; height: 6.5rem; border-radius: 50%; object-fit: cover; border: 3px solid #fff; box-shadow: 0 0 0 2px var(--gold-500), var(--shadow); background: #fff; }
+.person-logo { object-fit: contain; padding: .35rem; border-radius: var(--radius); }
+.person-card h2 { margin-bottom: .15rem; }
+.person-role { color: var(--gold-600) !important; font-weight: 650; font-size: .9rem; }
+.person-contact { display: flex; gap: .5rem; align-items: flex-start; font-size: .9rem; }
+.person-contact .icon { margin-top: .15rem; color: var(--navy-700); }
+.eyebrow-dark { margin: 0 0 .3rem !important; color: var(--gold-600) !important; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.role-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: .85rem; margin: .5rem 0 0; padding: 0; list-style: none; }
+.role-grid li { display: grid; align-content: start; gap: .3rem; padding: 1rem; border: 1px solid var(--line); border-top: 3px solid var(--navy-700); border-radius: var(--radius); font-size: .88rem; color: var(--muted); }
+.role-grid strong { color: var(--ink); font-size: 1rem; }
+.role-title { color: var(--gold-600); font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.timeline { position: relative; margin: .75rem 0 0; padding: 0 0 0 1.5rem; list-style: none; display: grid; gap: 1rem; }
+.timeline::before { content: ""; position: absolute; left: .4rem; top: .4rem; bottom: .4rem; width: 2px; background: var(--line-strong); }
+.timeline li { position: relative; display: grid; gap: .1rem; color: #33475a; font-size: .93rem; }
+.timeline li::before { content: ""; position: absolute; left: -1.5rem; top: .3rem; width: .85rem; height: .85rem; border-radius: 50%; background: var(--paper); border: 2px solid var(--navy-700); }
+.timeline li.current::before { background: var(--gold-500); border-color: var(--gold-600); }
+.timeline-when { color: var(--navy-800); font-weight: 700; font-size: .82rem; letter-spacing: .02em; }
+@media (max-width: 760px) {
+  .info-columns, .feature-grid { grid-template-columns: 1fr; }
+  .person-card { grid-template-columns: 1fr; justify-items: start; }
+  .credits-strip { flex-direction: column; align-items: flex-start; }
+}

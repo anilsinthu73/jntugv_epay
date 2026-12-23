@@ -1,102 +1,97 @@
-import { PageHero } from "../components/PageHero";
 import React from "react";
 import { Link } from "react-router-dom";
+import { PageHero } from "../components/PageHero";
+import { Icon } from "../components/Icon";
 import { SITE } from "../config/site";
+
+const features = [
+  ["lock", "Secure payment", "Card, UPI and bank details are entered only on the SBI ePay page, never on this site."],
+  ["shield", "Confirmed with the bank", "Every payment is verified with SBI before a receipt is issued."],
+  ["bank", "Right account, every time", "Each fee settles directly into its own University bank account."],
+  ["receipt", "Verifiable e-receipts", "Receipts carry a reference anyone can check on this portal."],
+];
 
 export function AboutUs() {
   return (
-    <div className="max-w-5xl mx-auto">
+    <div className="info-page">
       <PageHero eyebrow="JNTU-GV · About" title="About the e-Payment Portal">
-        The University's official portal for paying fees online, developed to make payments across
-        JNTU-GV simple, secure and verifiable.
+        The University's official portal for paying fees online: simple for students, secure for every payment,
+        and verifiable for the University.
       </PageHero>
 
-      {/* ABOUT PORTAL */}
-      <section className="bg-white rounded-2xl shadow-sm border p-6 mb-10">
-        <h3 className="text-lg font-semibold text-gray-900 mb-3">About the Portal</h3>
+      <figure className="info-banner">
+        <img src="/images/campus.webp" width="1200" height="597" alt="JNTU-GV main building, Vizianagaram" loading="lazy" />
+        <figcaption>{SITE.university}</figcaption>
+      </figure>
 
-        <p className="text-gray-700 text-sm leading-relaxed">
-          The Unified Payments Portal centralizes all student, scholar, and institutional payments under
-          a single, secure online system. Built in collaboration with the
-          <strong> State Bank of India (SBI)</strong>, the platform ensures:
+      <section className="info-card" aria-labelledby="about-portal">
+        <h2 id="about-portal">About the portal</h2>
+        <p>
+          The {SITE.universityShort} {SITE.portal} brings student, scholar and institutional fee payments into one
+          secure online system, built with payment integration support from the <strong>State Bank of India</strong>.
         </p>
-
-        <ul className="list-disc ml-6 mt-3 space-y-2 text-gray-700 text-sm">
-          <li>Secure online fee payments</li>
-          <li>Instant transaction acknowledgment</li>
-          <li>End-to-end encrypted communication</li>
-          <li>Real-time settlement via SBI payment gateway</li>
-          <li>Transparent and centralized record management</li>
+        <ul className="feature-grid">
+          {features.map(([icon, title, text]) => (
+            <li key={title}>
+              <span className="feature-icon"><Icon name={icon} /></span>
+              <strong>{title}</strong>
+              <span>{text}</span>
+            </li>
+          ))}
         </ul>
       </section>
 
-      {/* UNIVERSITY SECTION */}
-      <section className="bg-gray-50 rounded-2xl shadow-sm border p-6 mb-10">
-        <h3 className="text-lg font-semibold text-gray-900 mb-3">About JNTU-GV</h3>
+      <div className="info-columns">
+        <section className="info-card" aria-labelledby="about-university">
+          <h2 id="about-university">About {SITE.universityShort}</h2>
+          <p>
+            {SITE.university} ({SITE.universityShort}), established in 2021, is one of the technological universities
+            of Andhra Pradesh, offering education and research in engineering, technology, pharmacy, management and sciences.
+          </p>
+          <ul className="tick-list">
+            <li>Industry-oriented technical education</li>
+            <li>Research and innovation</li>
+            <li>Digital transformation and e-governance</li>
+            <li>Better student services through technology</li>
+          </ul>
+          <a className="link-arrow" href={SITE.website} target="_blank" rel="noopener noreferrer">Visit {SITE.websiteLabel} ↗</a>
+        </section>
 
-        <p className="text-gray-700 text-sm leading-relaxed">
-          Jawaharlal Nehru Technological University Gurajada, Vizianagaram (JNTU-GV), established in 2021,
-          is one of the premier technological universities in Andhra Pradesh. The University offers high-quality
-          education, research programs, and academic excellence across engineering, technology, management,
-          and sciences.
-        </p>
+        <section className="info-card" aria-labelledby="about-sbi">
+          <h2 id="about-sbi">Payments by {SITE.gateway}</h2>
+          <p>Payments are processed by {SITE.gateway}, the payment gateway of the State Bank of India, which provides:</p>
+          <ul className="tick-list">
+            <li>Secure transaction processing under RBI rules for digital payments</li>
+            <li>UPI, RuPay debit cards, credit cards and net banking</li>
+            <li>Encryption and fraud monitoring on the bank's side</li>
+            <li>Settlement of each fee into the right University account</li>
+          </ul>
+        </section>
+      </div>
 
-        <p className="text-gray-700 text-sm mt-3">
-          JNTU-GV focuses on:
-        </p>
-
-        <ul className="list-disc ml-6 mt-2 space-y-2 text-sm text-gray-700">
-          <li>Industry-oriented technical education</li>
-          <li>Cutting-edge research and innovation</li>
-          <li>Digital transformation and e-governance</li>
-          <li>Improving student services through technology</li>
-        </ul>
-      </section>
-
-      {/* COLLABORATION SECTION */}
-      <section className="bg-white rounded-2xl shadow-sm border p-6 mb-10">
-        <h3 className="text-lg font-semibold text-gray-900 mb-3">SBI Collaboration</h3>
-
-        <p className="text-sm text-gray-700 leading-relaxed">
-          The portal is built with technical and payment integration support from the
-          <strong> State Bank of India (SBI)</strong>. SBI ensures:
-        </p>
-
-        <ul className="list-disc ml-6 mt-2 text-sm text-gray-700 space-y-2">
-          <li>Reliable and secure transaction processing</li>
-          <li>Compliance with RBI digital payment regulations</li>
-          <li>24×7 payment availability and uptime</li>
-          <li>Secure encryption, checksum validation, and fraud monitoring</li>
-        </ul>
-      </section>
-
-      {/* MISSION */}
-      <section className="bg-blue-50 rounded-2xl shadow-sm border border-blue-100 p-6 mb-10">
-        <h3 className="text-lg font-semibold text-blue-900 mb-3">Our Mission</h3>
-        <p className="text-sm text-gray-700 leading-relaxed">
-          To empower students, scholars, and institutions through secure, transparent, and modern digital services,
-          fostering the University’s vision of digital transformation and academic excellence.
+      <section className="info-card info-card-accent" aria-labelledby="about-mission">
+        <h2 id="about-mission">Our mission</h2>
+        <p>
+          To serve students, scholars and institutions with secure, transparent and modern digital services, in line
+          with the University's vision of digital transformation and academic excellence.
         </p>
       </section>
 
-      {/* CREDITS */}
-      <section className="bg-white rounded-2xl shadow-sm border p-6 mb-10">
-        <h3 className="text-lg font-semibold text-gray-900 mb-3">Credits</h3>
-        <ul className="list-disc ml-6 space-y-2 text-sm text-gray-700">
-          <li>
+      <section className="info-card credits-strip" aria-labelledby="about-credits">
+        <div className="credits-people">
+          <img src="/images/anil-sinthu.webp" width="400" height="400" alt="" className="avatar" loading="lazy" />
+          <img src="/images/dmc-logo.webp" width="320" height="320" alt="" className="avatar avatar-logo" loading="lazy" />
+        </div>
+        <div>
+          <h2 id="about-credits">Credits</h2>
+          <p>
             Designed and developed by{" "}
-            <a href={SITE.leadDeveloperUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
-              <strong>{SITE.leadDeveloper}</strong>
-            </a>, Lead Developer and lead contributor.
-          </li>
-          <li>Maintained by the <strong>{SITE.maintainer}</strong>.</li>
-          <li>Payment gateway: <strong>{SITE.gateway}</strong>, State Bank of India.</li>
-        </ul>
-        <p className="text-sm text-gray-700 mt-3">
-          <Link to="/contributors" className="text-blue-700 underline">See everyone who built and runs the portal</Link>.
-        </p>
+            <a href={SITE.leadDeveloperUrl} target="_blank" rel="noopener noreferrer"><strong>{SITE.leadDeveloper}</strong></a>,
+            Lead Developer and lead contributor. Maintained by the <strong>{SITE.maintainer}</strong>.
+          </p>
+          <Link className="link-arrow" to="/contributors">Meet the people behind the portal →</Link>
+        </div>
       </section>
-
     </div>
   );
 }

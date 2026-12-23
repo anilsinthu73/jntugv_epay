@@ -4,6 +4,12 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### About Us and Contributors redesign
+- About Us and Contributors rebuilt in the portal's own design: campus picture and the DMC logo from
+  jntugv.edu.in, the Lead Developer's photo from anilsinthu.vercel.app (all served from this site, resized to WebP),
+  feature cards, role cards and a build timeline; both pages work on phones.
+- Header: menu items no longer wrap onto several lines on laptop screens.
+
 ### Credits and Contributors page
 - Footer: "Designed and developed by Anil Sinthu" (linked to https://anilsinthu.vercel.app) and "Maintained by
   the Digital Monitoring Cell (DMC), JNTU-GV", with a link to the new Contributors page.
