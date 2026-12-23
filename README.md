@@ -6,8 +6,8 @@ Students, applicants and institutions pay University fees online through the **S
 
 | | |
 |---|---|
-| **Owner** | JNTU-GV, DMC (Software Development Cell) |
-| **Lead Developer** | [Anil Sinthu](https://github.com/AnilSinthu73) |
+| **Maintaining authority** | Digital Monitoring Cell (DMC), JNTU-GV |
+| **Designed and developed by** | [Anil Sinthu](https://anilsinthu.vercel.app), Lead Developer ([GitHub](https://github.com/AnilSinthu73)) |
 | **Production** | https://pay.jntugv.edu.in (branch `main`) |
 | **Test production** | branch `dev_v2` |
 | **Current version** | 1.5.3 (backend), see [CHANGELOG.md](CHANGELOG.md) |
@@ -314,7 +314,8 @@ Report a vulnerability privately as described in [SECURITY.md](SECURITY.md). Nev
 | Departmental Head | Dr. B. Nalini | Department ownership, priorities and approvals |
 | Examinations Head | Dr. Ch. Bindu Madhuri | Examination-related payments (degree certificates, special supplementary) |
 | Technical Head | Mr. Anil Wurity | Technical direction, security, infrastructure, production sign-off |
-| Lead Developer and lead contributor | [Anil Sinthu](https://github.com/AnilSinthu73) | Architecture, design, development, SBI and partner integration, releases and maintenance |
+| Maintaining authority | Digital Monitoring Cell (DMC), JNTU-GV | Maintains and operates the portal: monitoring, support, releases, partner onboarding and allowlists |
+| Lead Developer and lead contributor | [Anil Sinthu](https://anilsinthu.vercel.app) ([GitHub](https://github.com/AnilSinthu73)) | Architecture, design, development, SBI and partner integration, releases and maintenance |
 
 Changes to production need review by the Lead Developer and sign-off by the Technical Head. Policy and fee changes need departmental and administrative approval.
 
@@ -322,7 +323,7 @@ Changes to production need review by the Lead Developer and sign-off by the Tech
 
 | Contributor | Role |
 |---|---|
-| [Anil Sinthu](https://github.com/AnilSinthu73) | Lead Developer and lead contributor: designed and built the portal through all six phases |
+| [Anil Sinthu](https://anilsinthu.vercel.app) ([GitHub](https://github.com/AnilSinthu73)) | Lead Developer and lead contributor: designed and built the portal through all six phases |
 
 ---
 
@@ -343,8 +344,9 @@ Changes to production need review by the Lead Developer and sign-off by the Tech
 
 - **Payers and partners:** support.epay@jntugv.edu.in
 - **Portal:** https://pay.jntugv.edu.in (Contact Us and FAQ pages)
-- **Development:** Software Development Cell, DMC, JNTU-GV. Lead Developer: [Anil Sinthu](https://github.com/AnilSinthu73)
+- **Maintenance:** Digital Monitoring Cell (DMC), JNTU-GV
+- **Development:** Software Development Cell, DMC, JNTU-GV. Lead Developer: [Anil Sinthu](https://anilsinthu.vercel.app)
 
 ---
 
-© Jawaharlal Nehru Technological University Gurajada Vizianagaram. Designed and developed by [Anil Sinthu](https://github.com/AnilSinthu73), Lead Developer, for the University's Software Development Cell.
+© Jawaharlal Nehru Technological University Gurajada Vizianagaram. Designed and developed by [Anil Sinthu](https://anilsinthu.vercel.app), Lead Developer, for the University's Software Development Cell. Maintained by the Digital Monitoring Cell (DMC), JNTU-GV.

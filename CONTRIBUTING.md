@@ -4,7 +4,7 @@ This portal moves real money into University bank accounts. Every change follows
 
 ## Who can contribute
 
-Members of the JNTU-GV Software Development Cell and developers authorised by the Technical Head. Access to the repository, the server and secrets is granted and removed by the Technical Head.
+The portal is maintained by the Digital Monitoring Cell (DMC), JNTU-GV. Members of the Software Development Cell and developers authorised by the Technical Head may contribute. Access to the repository, the server and secrets is granted and removed by the Technical Head.
 
 ## Branches
 
@@ -65,4 +65,4 @@ Do not edit files in the live folder. The deployment stops when the live folder 
 
 ## Questions
 
-Ask the Lead Developer, [Anil Sinthu](https://github.com/AnilSinthu73). For anything touching security, keys or money flows, include the Technical Head.
+Ask the Lead Developer, [Anil Sinthu](https://anilsinthu.vercel.app), who designed and developed the portal and is its lead contributor. For anything touching security, keys or money flows, include the Technical Head.
