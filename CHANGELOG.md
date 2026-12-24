@@ -4,6 +4,19 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Payment confirmation mail to the payer
+- New: every order that reaches `SUCCESS` (by SBI's callback, the student's return, the sweep or an admin re-check)
+  gets one mail to the email address on the order, sent from support.epay@jntugv.edu.in; replies go to that
+  mailbox. It lists the amount (with transaction charges when the student paid them), what it was for, roll number,
+  order and SBI references, payment mode, SBI's payment time in IST and, for partner orders, the partner portal
+  and application reference, then the three escalation levels. It contains no link that opens anything.
+- Partner test payments are mailed too, marked `[TEST]`.
+- Failed sends are retried after 5, 30 and 120 minutes; an address the mail server refuses fails at once. Orders
+  without a valid email are skipped. Logs carry the order reference only, never the address.
+- New table `payer_mails` (created at startup), one row per paid order.
+- Off until `PAYER_MAIL_SINCE` is set; only orders created from that time are mailed.
+- Partners: send the student's `email` in the payment request to have the mail sent.
+
 ### Dependency security updates (npm audit: no critical or high findings left)
 - Backend: `nodemailer` 6 -> 11 (mail sending checked against the live SMTP settings), `nodemon` 3.1.14 (dev),
   plus `npm audit fix` updates in the lockfile.

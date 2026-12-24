@@ -105,6 +105,8 @@ The signed result on the partner's `return_url` and the signed status check can 
   same application number gets a new link and closes the old ones).
 - Mark an application paid only on `SUCCESS`.
 - Keep checking `PENDING` with the status API; do not ask the student to pay again.
+- On `SUCCESS` the payer also gets a confirmation mail from support.epay@jntugv.edu.in, sent to the `email` on
+  the order (services/payerMail.js, on from `PAYER_MAIL_SINCE`).
 
 ## 6. Responsibilities
 

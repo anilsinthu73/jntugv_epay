@@ -106,7 +106,7 @@ const PORT = process.env.PORT || 4000;
     logger.info("database.connected");
     // Admin panel tables: created if missing (never altered or dropped here).
     const db = require("./src/models");
-    for (const name of ["AdminUser", "AdminSession", "AdminAudit", "PortalSetting", "MaintenanceWindow", "NotificationContact", "MailLog", "ApiMetric", "PartnerNotification"]) {
+    for (const name of ["AdminUser", "AdminSession", "AdminAudit", "PortalSetting", "MaintenanceWindow", "NotificationContact", "MailLog", "ApiMetric", "PartnerNotification", "PayerMail"]) {
       await db[name].sync();
     }
     await require("./src/services/adminSchema").ensureAdminSchema();
@@ -124,6 +124,8 @@ const PORT = process.env.PORT || 4000;
         require("./src/services/maintenance").start();
         // Sends each final partner result to the partner's server too, with retries (PARTNER_<ID>_NOTIFY_URL).
         require("./src/services/partnerNotify").start();
+        // Mails each paid order's confirmation to the payer from the support mailbox (PAYER_MAIL_SINCE).
+        require("./src/services/payerMail").start();
         apiMetrics.start();
         const pruneMetrics = () => apiMetrics.prune().catch(() => {});
         setInterval(pruneMetrics, 24 * 3600000).unref();

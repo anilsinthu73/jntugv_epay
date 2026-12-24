@@ -127,7 +127,7 @@ Because only your private key can sign a request, keep it safe: a request signed
 | `course` | yes | Programme code: `BTECH`, `MTECH`, `MCA`, `MBA`, `BPHARM`, `MPHARM`, `PHARMD`, `PHARMD_PB`, `PHD` |
 | `student_roll` | yes | Hall ticket number |
 | `student_name` | yes | No `\|` characters |
-| `email`, `mobile` | recommended | Shown on the receipt; mobile is 10 digits |
+| `email`, `mobile` | recommended | Shown on the receipt; mobile is 10 digits. On `SUCCESS` the portal mails a payment confirmation to `email` from support.epay@jntugv.edu.in, so send the student's own address |
 | `father_name`, `college_code`, `college_name`, `study_status`, `remarks` | optional | |
 | `partner_ref` | yes | Your application number, 1–64 of `A–Z a–z 0–9 . _ / -`. Returned in the result. |
 | `return_url` | yes | Where to send the student afterwards: `https://exams.jntugv.edu.in/...` |
