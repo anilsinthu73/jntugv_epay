@@ -10,6 +10,7 @@ const {
 const { issueCheckoutToken, readCheckoutToken } = require("../utils/checkoutToken");
 const { openServices } = require("../config/services");
 const testMode = require("../utils/partnerTestMode");
+const { partnerResult } = require("../utils/partnerResult");
 
 const { paymentCharges, paidAt, settlementOf } = require("../utils/charges");
 
@@ -198,13 +199,7 @@ exports.cancelCheckout = async (req, res) => {
   }
 };
 
-// What the partner's signed result carries about an order (see utils/partnerAuth.js resultUrl).
-const partnerResult = order => ({
-  merchantTxnId: order.merchantTxnId, partnerRef: order.partner_ref,
-  status: order.status, amount: order.amount, atrn: order.bankTxnId, test: testMode.isTest(order),
-  paymentMode: order.payment_mode, paidAt: paidAt(order), charges: paymentCharges(order),
-  settlement: settlementOf(order),
-});
+// What the partner's signed result carries about an order: utils/partnerResult.js.
 
 // Where the student's browser goes once an order is settled: the partner's return_url with a signed
 // result, or this portal's receipt page.

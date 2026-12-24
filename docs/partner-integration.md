@@ -354,6 +354,36 @@ than an hour old. Calling more often than hourly returns the same answer.
    to pay again. A `HOLD` stage or a slow settlement does not change the application: the University handles it with
    SBI and tells you if anything is needed.
 
+## 7. Server-to-server notification (recommended)
+
+The browser result (section 5) is lost if your server is down when the student comes back, or the student closes
+the tab. So this portal can also send every final result to your server directly, and keeps trying until you
+confirm it. Tell the SDC the HTTPS address to use; it is set as `PARTNER_<ID>_NOTIFY_URL` (HTTPS only).
+
+For each of your orders that reaches `SUCCESS`, `FAILED` or `EXPIRED`:
+
+```
+POST <your notify URL>
+Content-Type: application/jose
+X-Partner-Notification-Id: 1234          (the same on every retry of one notification)
+User-Agent: pay.jntugv.edu.in notifier
+
+<compact JWE>
+```
+
+Decrypt and verify the body exactly like the browser result, with `purpose: "notification"` (valid 15 minutes from
+each attempt). Its `data` has the same fields as the result in section 5.
+
+- Answer **2xx** (an empty `204` is fine) once you have stored it. Anything else, a redirect, or no answer within
+  **10 seconds** is retried after 1, 5, 15 and 30 minutes, then 1, 2, 4, 8 and 12 hours (about 28 hours in all).
+- Process it **idempotently**, keyed on `merchantTxnId` + `status`: a retry can arrive after you already handled it,
+  and the same order can reach you both in the browser and here. Check `merchantTxnId`, `partner_ref` and `amount`
+  against what you stored, and mark the application paid only for `SUCCESS` without `test: true`.
+- An order can, rarely, move on after a final status (for example a late bank confirmation turns `EXPIRED` into
+  `SUCCESS`); you then get a second notification with the new status. The latest one wins.
+- Calls come from the pay.jntugv.edu.in server. If your firewall restricts callers, ask the SDC for its address.
+- Keep the daily status-check reconciliation (section 6) anyway: it covers anything that was given up.
+
 ## Example (Python, `pip install jwcrypto requests`)
 
 Tested against the live API.
@@ -434,6 +464,10 @@ def status(merchant_txn_id):
 def read_result(result_param):
     """The ?result= value on your return URL. Store claims['jti'] and refuse it if seen again."""
     return open_message(result_param, "result")["data"]
+
+def read_notification(body: bytes):
+    """Body of a POST to your notify URL (section 7). Store it keyed on merchantTxnId + status, then answer 204."""
+    return open_message(body.decode("ascii").strip(), "notification")["data"]
 ```
 
 ## Example (Node.js, `npm install jose`)

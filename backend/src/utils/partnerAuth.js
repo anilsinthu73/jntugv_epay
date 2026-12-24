@@ -254,8 +254,8 @@ function allowedReturnUrl(partner, value) {
  * payment_mode, paid_at, transaction_charge, gst_on_charge, total_charges, charges_paid_by, total_paid, settlement } }.
  * atrn = SBI ePay's transaction reference (ATRN), the number that verifies the payment with SBI ePay.
  */
-async function resultUrl(partner, returnUrl, result, now = Date.now()) {
-  const data = {
+function resultData(result) {
+  return {
     merchantTxnId: result.merchantTxnId,
     partner_ref: result.partnerRef,
     status: result.status,
@@ -269,9 +269,27 @@ async function resultUrl(partner, returnUrl, result, now = Date.now()) {
     settlement: result.settlement || null,
     ...(result.test ? { test: true } : {}), // a Rs.1-10 test payment: never mark a real application paid
   };
+}
+
+async function resultUrl(partner, returnUrl, result, now = Date.now()) {
   const url = new URL(returnUrl);
-  url.searchParams.set("result", await sealForPartner(partner, "result", { data }, { lifetime: RESULT_LIFETIME_SECONDS, now }));
+  url.searchParams.set("result", await sealForPartner(partner, "result", { data: resultData(result) }, { lifetime: RESULT_LIFETIME_SECONDS, now }));
   return url.href;
+}
+
+/**
+ * The partner's server-to-server notification address (services/partnerNotify.js), from PARTNER_<ID>_NOTIFY_URL:
+ * HTTPS only, no user name or password in it. null when not set or not valid: notifications are then off.
+ */
+function notifyUrl(partner, env = process.env) {
+  const raw = partner && env[`PARTNER_${partner.id}_NOTIFY_URL`];
+  if (!raw || !raw.trim()) return null;
+  try {
+    const url = new URL(raw.trim());
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 module.exports = {
@@ -288,4 +306,7 @@ module.exports = {
   sealForPartner,
   allowedReturnUrl,
   resultUrl,
+  resultData,
+  notifyUrl,
+  RESULT_LIFETIME_SECONDS,
 };

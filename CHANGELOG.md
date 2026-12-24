@@ -4,6 +4,14 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Server-to-server payment notification to partners, with retries
+- New: each partner order that reaches `SUCCESS`, `FAILED` or `EXPIRED` is also POSTed to the partner's server
+  (`PARTNER_<ID>_NOTIFY_URL`, HTTPS only) as the same signed, encrypted result (`purpose: "notification"`), so a
+  result is not lost when the partner is down or the student closes the tab. 2xx confirms it; otherwise it is retried
+  after 1, 5, 15, 30 minutes and 1, 2, 4, 8, 12 hours, then given up and logged (`partner.notify.gave_up`).
+- New table `partner_notifications` (created at startup), one row per order and final status.
+- Off for a partner until its notify URL is set; nothing changes for partners that do not use it.
+
 ### Test payments limited to pilot roll numbers
 - `PARTNER_<ID>_TEST_ROLLS` (optional) limits a partner's Rs.1-10 test payments to the roll numbers listed; a test
   payment for any other roll number is refused with `403 PARTNER_TEST_ROLL`. Real payments are not affected, and a
