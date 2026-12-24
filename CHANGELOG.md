@@ -4,6 +4,15 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Dependency security updates (npm audit: no critical or high findings left)
+- Backend: `nodemailer` 6 -> 11 (mail sending checked against the live SMTP settings), `nodemon` 3.1.14 (dev),
+  plus `npm audit fix` updates in the lockfile.
+- Frontend: `vite` 5 -> 7, `react-router-dom` 6 -> 7 (the v7 behaviour was already switched on, so the flags are
+  removed from `main.jsx`), `@vitejs/plugin-basic-ssl` 2 (dev), plus `npm audit fix` updates.
+- Root: `npm audit fix` updates in the lockfile.
+- Still open, moderate only: `sequelize`/`uuid` in the backend, and jest's dev-only tooling.
+- Release needs `npm ci` in `backend/` and `frontend/` before the rebuild and restart.
+
 ### Server-to-server payment notification to partners, with retries
 - New: each partner order that reaches `SUCCESS`, `FAILED` or `EXPIRED` is also POSTed to the partner's server
   (`PARTNER_<ID>_NOTIFY_URL`, HTTPS only) as the same signed, encrypted result (`purpose: "notification"`), so a
