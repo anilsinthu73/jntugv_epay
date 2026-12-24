@@ -111,6 +111,9 @@ async function initiatePartnerPayment(req, res) {
           details: [{ code: "custom", message: `Test amount must be ${testMode.TEST_MIN} to ${testMode.TEST_MAX} INR`, path: ["amount"] }],
         });
       }
+      if (!testMode.testRollAllowed(partner.id, fields.student_roll)) {
+        return reply(403, "PARTNER_TEST_ROLL", "Test payments are allowed only for the pilot roll numbers set for this partner.");
+      }
       test = { until };
     } else if (fields.test_payment !== undefined && fields.test_payment !== false) {
       return reply(400, "VALIDATION_ERROR", "Validation Error", { details: [{ code: "custom", message: "test_payment must be true or false", path: ["test_payment"] }] });

@@ -259,6 +259,8 @@ may pay a small real amount instead of the fee, to test the whole flow end to en
 - **Never mark a real application paid from a result with `"test": true`.** A successful test payment does not
   count as paying the application: the real payment for the same application number is still accepted.
 - Outside the test period, `test_payment: true` is refused with `403 PARTNER_TEST_DISABLED`.
+- During a pilot the portal may limit test payments to named roll numbers. A test payment for any other
+  `student_roll` is then refused with `403 PARTNER_TEST_ROLL`; real payments are not affected.
 - **Without `"test_payment": true`, a small amount is a real payment of that amount**, recorded and reported as a
   fee payment. Always send the flag when you test.
 - A test payment is real SBI money, so the University keeps it for reconciliation, marked as a test: its

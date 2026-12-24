@@ -4,6 +4,11 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Test payments limited to pilot roll numbers
+- `PARTNER_<ID>_TEST_ROLLS` (optional) limits a partner's Rs.1-10 test payments to the roll numbers listed; a test
+  payment for any other roll number is refused with `403 PARTNER_TEST_ROLL`. Real payments are not affected, and a
+  partner without the setting may test with any roll number, as before.
+
 ### Escalation levels on Contact Us and FAQ
 - Contact Us: a "Where to raise an issue" section with the three levels (partner portal or section, E-Pay Support,
   Registrar); the enquiry form is labelled as E-Pay Support (Level 2); portal icons replace emoji in the contact card.

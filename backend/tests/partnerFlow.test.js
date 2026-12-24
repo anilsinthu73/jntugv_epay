@@ -577,6 +577,23 @@ describe("test payments (Rs.1-10)", () => {
     expect(service.initiatePartner.mock.calls.at(-1)[0].is_test).toBeUndefined();
   });
 
+  test("a partner's pilot roll list limits test payments only", async () => {
+    process.env.PARTNER_SPLSUPPLE_TEST_ROLLS = "22VV5A1273, 21vv5a0001";
+    try {
+      const other = await signed("POST", "/api/payment/initiate", splsupple({ amount: 1, test_payment: true }), { partner: "SPLSUPPLE" });
+      expect(other.status).toBe(403);
+      expect(other.body.code).toBe("PARTNER_TEST_ROLL");
+      for (const roll of ["22VV5A1273", "22vv5a1273", "21VV5A0001"]) {
+        const ok = await signed("POST", "/api/payment/initiate", splsupple({ amount: 1, test_payment: true, student_roll: roll }), { partner: "SPLSUPPLE" });
+        expect(ok.status).toBe(201);
+      }
+      // A real payment for any roll number is not affected.
+      expect((await signed("POST", "/api/payment/initiate", splsupple(), { partner: "SPLSUPPLE" })).status).toBe(201);
+    } finally {
+      delete process.env.PARTNER_SPLSUPPLE_TEST_ROLLS;
+    }
+  });
+
   test("the signed result and status check say test: true", async () => {
     service.callback.mockResolvedValue({ merchantTxnId: ORDER, status: "SUCCESS" });
     service.getPartnerOrder.mockResolvedValue({ merchantTxnId: ORDER, partner_id: "SPLSUPPLE", partner_ref: "SPL-1",

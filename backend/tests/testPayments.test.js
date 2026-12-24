@@ -73,3 +73,16 @@ describe("helpers", () => {
     expect(testMode.testFeeOf("PC")).toBeNull();
   });
 });
+
+describe("pilot roll numbers", () => {
+  test("unset means any roll; set means only those, case-insensitive, per partner", () => {
+    expect(testMode.testRollAllowed("EXAMS", "22ZZ1A0501", {})).toBe(true);
+    const env = { PARTNER_EXAMS_TEST_ROLLS: " 22VV5A1273 ,22vv5a1274" };
+    expect(testMode.testRolls("EXAMS", env)).toEqual(["22VV5A1273", "22VV5A1274"]);
+    expect(testMode.testRollAllowed("EXAMS", "22vv5a1273", env)).toBe(true);
+    expect(testMode.testRollAllowed("EXAMS", " 22VV5A1274 ", env)).toBe(true);
+    expect(testMode.testRollAllowed("EXAMS", "22ZZ1A0501", env)).toBe(false);
+    expect(testMode.testRollAllowed("EXAMS", undefined, env)).toBe(false);
+    expect(testMode.testRollAllowed("SPLSUPPLE", "22ZZ1A0501", env)).toBe(true);
+  });
+});
