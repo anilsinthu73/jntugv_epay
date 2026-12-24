@@ -26,7 +26,10 @@ const phases = [
   ["May 2026 – Aug 2026", "Encryption and return handling tests"],
   ["Aug 2026 – Sep 2026", "End-to-end multi-account testing"],
   ["Sep 2026 – Nov 2026", "Live kit and production setup"],
-  ["Dec 2026", "Live, with the admin panel, partner portals and automatic deployment"],
+  ["6 – 15 Dec 2026", "Live with SBI: mobile-first portal, e-receipts, admin panel and partner portals"],
+  ["16 – 17 Dec 2026", "Settlement tracking and the production database"],
+  ["22 – 23 Dec 2026", "Special Supplementary examination payments live (University notification of 22 Dec 2026)"],
+  ["23 – 24 Dec 2026", "Examination certificate services integrated with the examination portal"],
 ];
 
 export function Contributors() {
@@ -43,7 +46,7 @@ export function Contributors() {
             <p className="eyebrow-dark">Design and development</p>
             <h2 id="lead-dev">{SITE.leadDeveloper}</h2>
             <p className="person-role">Lead Developer and lead contributor</p>
-            <p>Designed and built the portal through all six phases:</p>
+            <p>Designed and built the portal through all nine phases:</p>
             <ul className="tick-list">
               {built.map((item) => <li key={item}>{item}</li>)}
             </ul>

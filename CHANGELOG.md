@@ -4,6 +4,11 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Contributors page: nine build phases
+- The timeline now lists 6–15 Dec (live with SBI), 16–17 Dec (settlement tracking, production database),
+  22–23 Dec (Special Supplementary payments live, notification of 22 Dec 2026) and 23–24 Dec (examination
+  certificate services); "all six phases" now reads "all nine phases".
+
 ### Payment confirmation mail to the payer
 - New: every order that reaches `SUCCESS` (by SBI's callback, the student's return, the sweep or an admin re-check)
   gets one mail to the email address on the order, sent from support.epay@jntugv.edu.in; replies go to that
