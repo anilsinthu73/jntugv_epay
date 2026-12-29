@@ -4,6 +4,12 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Certificate type in the admin panel
+- The payments list, the payment page and the payments CSV show each certificate order's type (for example
+  "Provisional Certificate (PC)") instead of "Certificate". Partners send `payment_type` as `CERTIFICATE`; the
+  type they send in `payment_subtype` was always stored (in `certificate_fee_details`) and printed on the receipt,
+  but the panel did not read it. In the CSV it fills the "Type" column; the columns are unchanged.
+
 ### All Examination portal certificate services
 - Partner EXAMS may send 23 certificate types (`payment_subtype`), up from 6: added `MOI`, `INTL_VERIFICATION`,
   `WES_POSTAL`, `PC_CORRECTION`, `CMM_CORRECTION`, `MIGRATION_CORRECTION`, `OD_CORRECTION`, `DUPLICATE_PC`,

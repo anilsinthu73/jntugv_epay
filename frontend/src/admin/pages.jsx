@@ -251,7 +251,7 @@ export function Payments({ user }) {
                 <td className="adm-nowrap">{when(r.createdAt)}</td>
                 <td><Link to={`/admin/payments/${r.merchantTxnId}`} className="adm-mono">{r.merchantTxnId}</Link> <Copy text={r.merchantTxnId} title="Copy order no." /></td>
                 <td>{r.student_name}<br /><small className="adm-muted">{r.student_roll}</small></td>
-                <td>{label(r.payment_category)}<br /><small className="adm-muted">{label(r.payment_type)}</small></td>
+                <td>{label(r.payment_category)}<br /><small className="adm-muted">{r.certificate_name || label(r.payment_type)}</small></td>
                 <td>{r.partner_id || "Portal"}{r.partner_ref && <><br /><small className="adm-muted">{r.partner_ref}</small></>}</td>
                 <td className="num">{inr(r.amount)}</td>
                 <td><Status value={r.status} /><TestBadge on={r.is_test} />{r.clearance ? <><br /><Clearance c={r.clearance} /></> : r.bank_stage && <><br /><small className="adm-muted">{r.bank_stage}</small></>}</td>
@@ -293,7 +293,7 @@ export function PaymentDetail({ user }) {
     [o.is_test ? "Amount (test)" : "Amount (fee)", o.is_test ? <>{inr(o.amount)}{o.test_fee ? <small className="adm-muted"> · stands in for the real fee of {inr(o.test_fee)}</small> : null}</> : inr(o.amount)],
     ["ATRN (SBI reference)", o.bankTxnId ? <><span className="adm-mono">{o.bankTxnId}</span> <Copy text={o.bankTxnId} title="Copy ATRN" /></> : "—"],
     ["Pay mode", o.payment_mode ? MODES[o.payment_mode] || o.payment_mode : "—"], ["Paid at (SBI)", bank?.transactionDate || "—"],
-    ["Category", `${label(o.payment_category)} · ${label(o.payment_type)}`],
+    ["Category", `${label(o.payment_category)} · ${o.certificate_type ? `${o.certificate_name} (${o.certificate_type})` : label(o.payment_type)}`],
     ["Course", o.course || "—"], ["Remarks", o.remarks || "—"], ["Name", o.student_name],
     ["Roll / application no.", o.student_roll ? <>{o.student_roll} <Link className="adm-small" to={`/admin/payments?q=${encodeURIComponent(o.student_roll)}&from=${istDate(-364)}`}>All their payments →</Link></> : "—"],
     ["Email", o.email || "—"], ["Mobile", o.mobile || "—"], ["College", [o.college_code, o.college_name].filter(Boolean).join(" · ") || "—"],

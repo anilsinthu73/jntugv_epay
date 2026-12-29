@@ -22,7 +22,7 @@ process.env.SBI_ENVIRONMENT = "LIVE";
 const mockModel = () => ({ findOne: jest.fn(), findAll: jest.fn(), findByPk: jest.fn(), create: jest.fn(), update: jest.fn(), destroy: jest.fn(), count: jest.fn(), upsert: jest.fn(), findAndCountAll: jest.fn() });
 jest.mock("../src/models", () => ({
   Payment: mockModel(), AdminUser: mockModel(), AdminSession: mockModel(), AdminAudit: mockModel(), PortalSetting: mockModel(),
-  MaintenanceWindow: mockModel(), NotificationContact: mockModel(), MailLog: mockModel(), ApiMetric: mockModel(),
+  MaintenanceWindow: mockModel(), NotificationContact: mockModel(), MailLog: mockModel(), ApiMetric: mockModel(), CertificateFeeDetail: mockModel(),
   sequelize: { query: jest.fn(), fn: jest.fn(), col: jest.fn(), transaction: jest.fn() }, Sequelize: { Op: require("sequelize").Op },
 }));
 jest.mock("../src/services/paymentService", () => ({ initiate: jest.fn(), getReceipt: jest.fn(), verifyTransactionWithBank: jest.fn() }));
@@ -644,5 +644,49 @@ describe("API traffic", () => {
       "system.health||200|", "unmatched||404|NOT_FOUND",
       "partner.initiate|SPLSUPPLE|400|PARTNER_DECRYPT", "partner.initiate|UNKNOWN|401|PARTNER_UNKNOWN",
     ]));
+  });
+});
+
+describe("certificate type in the panel (29 Dec 2026)", () => {
+  // Partners send payment_type "CERTIFICATE"; the real type (PC, MOI, ...) is in certificate_fee_details.
+  const CERT = { transaction_id: 7, merchantTxnId: "JNTUGVcert1", payment_category: "CERTIFICATE", payment_type: "CERTIFICATE", partner_id: "EXAMS", status: "SUCCESS",
+    amount: "650.00", payment_mode: "UPI", email: "s@example.org", mobile: "9876543210", gateway_response: JSON.stringify({ statusDescription: "Transaction Settled" }) };
+
+  test("the payments list shows each certificate order's type and name, and no internal id", async () => {
+    user.role = "viewer";
+    const cookie = cookieOf(await login());
+    db.Payment.findAndCountAll.mockResolvedValue({ rows: [CERT, { ...CERT, transaction_id: 8, merchantTxnId: "JNTUGVadm9", payment_category: "ADMISSION", payment_type: "ADMISSION" }], count: 2 });
+    db.Payment.findAll.mockResolvedValue([]);
+    db.CertificateFeeDetail.findAll.mockResolvedValue([{ paymentId: 7, certificate_type: "MOI" }]);
+    const res = await request(app).get("/api/admin/payments").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(db.CertificateFeeDetail.findAll.mock.calls[0][0].where).toEqual({ paymentId: [7] });
+    expect(res.body.rows[0]).toMatchObject({ certificate_type: "MOI", certificate_name: "Medium of Instruction Certificate" });
+    expect(res.body.rows[1]).not.toHaveProperty("certificate_type");
+    expect(res.body.rows[0]).not.toHaveProperty("transaction_id");
+  });
+
+  test("the payment page shows the certificate type", async () => {
+    const cookie = cookieOf(await login());
+    db.Payment.findOne.mockResolvedValue(CERT);
+    db.CertificateFeeDetail.findAll.mockResolvedValue([{ paymentId: 7, certificate_type: "PC" }]);
+    const res = await request(app).get("/api/admin/payments/JNTUGVcert1").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(res.body.order).toMatchObject({ certificate_type: "PC", certificate_name: "Provisional Certificate" });
+    expect(res.body.order).not.toHaveProperty("transaction_id");
+  });
+
+  test("the CSV Type column names the certificate, with its code", async () => {
+    const cookie = cookieOf(await login());
+    db.Payment.findAll.mockResolvedValue([{ createdAt: new Date("2026-12-29T05:00:00Z"), merchantTxnId: "JNTUGVcert1", bankTxnId: "A1", status: "SUCCESS", amount: "650.00",
+      payment_mode: "UPI", payment_category: "CERTIFICATE", payment_type: "CERTIFICATE", course: "BTECH", partner_id: "EXAMS", partner_ref: "R1",
+      student_roll: "21X", student_name: "N", remarks: null, is_test: 0, gateway_response: JSON.stringify({ statusDescription: "Transaction Settled" }), transaction_id: 7 }]);
+    db.CertificateFeeDetail.findAll.mockResolvedValue([{ paymentId: 7, certificate_type: "DUPLICATE_MARKS_MEMO" }]);
+    const res = await request(app).get("/api/admin/payments.csv").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    const [head, row] = res.text.replace(/^\uFEFF/, "").split("\r\n");
+    const t = head.split(",").indexOf("Type");
+    expect(row.split(",")[t]).toBe("Duplicate Marks Memo (DUPLICATE_MARKS_MEMO)");
+    expect(row.split(",")).not.toContain("7");
   });
 });

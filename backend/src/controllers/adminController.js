@@ -18,6 +18,17 @@ const { livePaymentsEnabled } = require("../config/production");
 const { publicServices } = require("../config/services");
 const { paymentCharges, settlementOf } = require("../utils/charges");
 const logBuffer = require("../utils/logBuffer");
+const { degreeDocuments: CERTIFICATE_TYPES } = require("../config/programmes.json");
+
+// A certificate order's type (PC, MOI, ...) is kept in certificate_fee_details, not on the payment row,
+// whose payment_type partners send as "CERTIFICATE". These look it up so the panel shows the real type.
+async function certificateTypes(rows) {
+  const ids = rows.filter(p => p.payment_category === "CERTIFICATE").map(p => p.transaction_id);
+  if (!ids.length) return new Map();
+  const found = await db.CertificateFeeDetail.findAll({ where: { paymentId: ids }, attributes: ["paymentId", "certificate_type"], raw: true });
+  return new Map(found.map(d => [d.paymentId, d.certificate_type]));
+}
+const certificateName = code => (code && Object.hasOwn(CERTIFICATE_TYPES, code) ? CERTIFICATE_TYPES[code].name : code || null);
 const { testFeeOf } = require("../utils/partnerTestMode");
 const partnerSource = require("../utils/partnerSource");
 
@@ -235,7 +246,7 @@ exports.payments = wrap(async (req, res) => {
   const [{ rows, count }, byStatus, categories, modes, otherKind] = await Promise.all([
     Payment.findAndCountAll({
       where, order: SORTS[sort], limit: size, offset: (page - 1) * size, raw: true,
-      attributes: ["merchantTxnId", "payment_category", "payment_type", "partner_id", "partner_ref", "student_roll", "student_name", "email", "mobile", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "is_test", "createdAt", "updatedAt"],
+      attributes: ["transaction_id", "merchantTxnId", "payment_category", "payment_type", "partner_id", "partner_ref", "student_roll", "student_name", "email", "mobile", "amount", "status", "bankTxnId", "payment_mode", "gateway_response", "is_test", "createdAt", "updatedAt"],
     }),
     // Totals of everything the filter matches (all pages).
     Payment.findAll({ where, raw: true, group: ["status"],
@@ -247,11 +258,14 @@ exports.payments = wrap(async (req, res) => {
     f.options.test === "all" ? 0 : Payment.count({ where: { ...where, is_test: f.options.test !== "test" } }),
   ]);
   const list = v => (Array.isArray(v) ? v : []);
+  const certs = await certificateTypes(list(rows));
   const summary = Object.fromEntries(list(byStatus).map(x => [x.status, { count: Number(x.n), amount: Number(x.amount || 0) }]));
   res.json({ total: count, page, size, sort, test: f.options.test, hidden: Number(otherKind || 0), from: r.from, to: r.to, summary,
     choices: { categories: list(categories).map(x => x.c).filter(Boolean).sort(), modes: list(modes).map(x => x.m).filter(Boolean).sort() },
-    rows: rows.map(({ gateway_response, ...p }) => {
+    rows: rows.map(({ gateway_response, transaction_id, ...p }) => {
       const desc = bankStage(gateway_response);
+      const code = certs.get(transaction_id) || null;
+      if (code) Object.assign(p, { certificate_type: code, certificate_name: certificateName(code) });
       return { ...p, is_test: Boolean(p.is_test), bank_stage: desc, clearance: clearanceOf(p.status, desc), email: maskEmail(p.email), mobile: maskMobile(p.mobile) };
     }) });
 });
@@ -272,6 +286,8 @@ exports.payment = wrap(async (req, res) => {
   // Admin actions on this order (re-checks, views), for full admins only.
   const history = full ? await db.AdminAudit.findAll({ where: { action: { [Op.in]: ["payment.verify", "payment.view"] }, detail: { [Op.like]: `${id}%` } },
     order: [["createdAt", "DESC"]], limit: 30, raw: true, attributes: ["createdAt", "username", "action", "detail"] }) : undefined;
+  const code = (await certificateTypes([p])).get(p.transaction_id);
+  if (code) Object.assign(order, { certificate_type: code, certificate_name: certificateName(code) });
   order.is_test = Boolean(order.is_test);
   if (order.is_test) order.test_fee = testFeeOf(order.remarks);
   res.json({ order, bank, clearance: clearanceOf(order.status, bank?.statusDescription),
@@ -324,7 +340,8 @@ exports.reportCsv = wrap(async (req, res) => {
   const { where, range: r, options: { sort } } = f;
   const scope = req.admin.payment_scope;
   const rows = await Payment.findAll({ where, order: sort === "newest" ? [["createdAt", "ASC"]] : SORTS[sort], raw: true, limit: 50000,
-    attributes: ["createdAt", "merchantTxnId", "bankTxnId", "status", "amount", "payment_mode", "payment_category", "payment_type", "course", "partner_id", "partner_ref", "student_roll", "student_name", "remarks", "is_test", "gateway_response"] });
+    attributes: ["createdAt", "merchantTxnId", "bankTxnId", "status", "amount", "payment_mode", "payment_category", "payment_type", "course", "partner_id", "partner_ref", "student_roll", "student_name", "remarks", "is_test", "gateway_response", "transaction_id"] });
+  const certs = await certificateTypes(rows);
   const cell = v => {
     let s = v instanceof Date ? new Date(v.getTime() + 5.5 * 3600000).toISOString().replace("T", " ").slice(0, 19) : String(v ?? "");
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // no spreadsheet formulas
@@ -332,7 +349,9 @@ exports.reportCsv = wrap(async (req, res) => {
   };
   const head = ["Date (IST)", "Order no.", "ATRN", "Status", "SBI stage", "Amount", "Pay mode", "Category", "Type", "Course", "Partner", "Partner ref", "Roll / application no.", "Name", "Remarks",
     "Test payment", "Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled"];
-  const line = ({ gateway_response, is_test, ...p }) => {
+  const line = ({ gateway_response, is_test, transaction_id, ...p }) => {
+    const code = certs.get(transaction_id);
+    if (code) p.payment_type = `${certificateName(code)} (${code})`; // the "Type" column: the certificate, not "CERTIFICATE"
     const v = Object.values(p);
     v.push(is_test ? "Yes" : "No");
     v.splice(4, 0, bankStage(gateway_response));
