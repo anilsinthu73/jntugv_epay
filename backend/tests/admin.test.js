@@ -177,6 +177,22 @@ describe("sign-in", () => {
   });
 });
 
+describe("traffic audit: one bar", () => {
+  test("an hour or an IST day; anything else is refused", async () => {
+    const cookie = cookieOf(await login());
+    db.sequelize.query.mockResolvedValue([]);
+    expect((await request(app).get("/api/admin/metrics/bucket?span=hour&at=soon").set("Cookie", cookie)).status).toBe(400);
+    expect((await request(app).get("/api/admin/metrics/bucket?span=day&at=29-12-2026").set("Cookie", cookie)).status).toBe(400);
+    const hour = await request(app).get("/api/admin/metrics/bucket?span=hour&at=2026-12-29T06:07:00Z").set("Cookie", cookie);
+    expect(hour.status).toBe(200);
+    expect(hour.body).toMatchObject({ span: "hour", from: "2026-12-29T06:00:00.000Z", to: "2026-12-29T07:00:00.000Z" });
+    const day = await request(app).get("/api/admin/metrics/bucket?span=day&at=2026-12-29").set("Cookie", cookie);
+    expect(day.body).toMatchObject({ from: "2026-12-28T18:30:00.000Z", to: "2026-12-29T18:30:00.000Z" });
+    const sql = db.sequelize.query.mock.calls.map(c => c[0]).join("\n");
+    expect(sql).toMatch(/FROM api_misses WHERE hour >= \? AND hour < \?/);
+  });
+});
+
 describe("team accounts limited to one payment category", () => {
   const SPL = { merchantTxnId: "JNTUGVspl1", payment_category: "SPECIAL_SUPPLEMENTARY", status: "SUCCESS", email: "student@example.org", mobile: "9876543210", gateway_response: JSON.stringify({ statusDescription: "Payment In Clearing" }) };
   const OTHER = { ...SPL, merchantTxnId: "JNTUGVadm1", payment_category: "ADMISSION" };
@@ -244,7 +260,7 @@ describe("team accounts limited to one payment category", () => {
   });
 
   test.each([
-    ["get", "/api/admin/overview"], ["get", "/api/admin/reports"], ["get", "/api/admin/reports.csv"], ["get", "/api/admin/metrics"],
+    ["get", "/api/admin/overview"], ["get", "/api/admin/reports"], ["get", "/api/admin/reports.csv"], ["get", "/api/admin/metrics"], ["get", "/api/admin/metrics/bucket?span=hour&at=2026-12-29T06:00:00Z"],
     ["get", "/api/admin/partners"], ["get", "/api/admin/maintenance"], ["get", "/api/admin/contacts"], ["get", "/api/admin/audit"],
     ["post", "/api/admin/payments/JNTUGVspl1/verify"], ["post", "/api/admin/maintenance"],
     ["get", "/api/admin/logs"], ["get", "/api/admin/mail/log"], ["post", "/api/admin/maintenance/announcement"], ["put", "/api/admin/maintenance/windows/1"],

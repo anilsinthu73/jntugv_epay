@@ -358,7 +358,8 @@ exports.metrics = wrap(async (req, res) => {
   await apiMetrics.flush();
   const since = new Date(Date.now() - hours * 3600000);
   const q = sql => db.sequelize.query(sql, { replacements: [since], type: QueryTypes.SELECT });
-  const bucket = hours <= 24 ? "hour" : `DATE(CONVERT_TZ(hour, '+00:00', '${IST}'))`;
+  // Buckets as text: an hour as its UTC ISO time, a day as its IST date. Empty hours/days are filled with 0 below.
+  const bucket = hours <= 24 ? "DATE_FORMAT(hour, '%Y-%m-%dT%H:00:00.000Z')" : `DATE_FORMAT(CONVERT_TZ(hour, '+00:00', '${IST}'), '%Y-%m-%d')`;
   const [routes, codes, series, partners] = await Promise.all([
     q(`SELECT route, SUM(hits) hits, SUM(CASE WHEN status < 400 THEN hits ELSE 0 END) ok, SUM(CASE WHEN status BETWEEN 400 AND 499 THEN hits ELSE 0 END) client_errors,
          SUM(CASE WHEN status >= 500 THEN hits ELSE 0 END) server_errors, ROUND(SUM(total_ms)/SUM(hits)) avg_ms, MAX(max_ms) max_ms
@@ -368,7 +369,48 @@ exports.metrics = wrap(async (req, res) => {
     q(`SELECT partner_id, route, status, code, SUM(hits) hits FROM api_metrics WHERE hour >= ? AND partner_id <> '' GROUP BY partner_id, route, status, code ORDER BY partner_id, hits DESC`),
   ]);
   const num = rows => rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v])));
-  res.json({ hours, routes: num(routes), codes: num(codes), series: num(series), partners: num(partners) });
+  res.json({ hours, routes: num(routes), codes: num(codes), series: fillBuckets(num(series), hours), partners: num(partners) });
+});
+
+/** Every hour (24 h view) or IST day (7/30 days) of the period, with 0 where nothing was recorded. */
+function fillBuckets(series, hours, now = Date.now()) {
+  const have = new Map(series.map(r => [String(r.bucket), r]));
+  const keys = [];
+  if (hours <= 24) {
+    const last = new Date(now); last.setUTCMinutes(0, 0, 0);
+    for (let i = hours - 1; i >= 0; i -= 1) keys.push(new Date(last.getTime() - i * 3600000).toISOString());
+  } else {
+    const istDay = t => new Date(t + 5.5 * 3600000).toISOString().slice(0, 10);
+    for (let t = now - hours * 3600000; istDay(t) <= istDay(now); t += 86400000) keys.push(istDay(t));
+    if (keys.at(-1) !== istDay(now)) keys.push(istDay(now));
+  }
+  return [...new Set(keys)].map(k => have.get(k) || { bucket: k, hits: 0, misses: 0 });
+}
+exports._fillBuckets = fillBuckets;
+
+/**
+ * One bar of the traffic chart, for the audit: GET /metrics/bucket?span=hour&at=<UTC ISO hour> or span=day&at=YYYY-MM-DD (IST).
+ * Every route/partner/status/code of that period with counts and timings, and the requested address of each miss.
+ */
+exports.metricsBucket = wrap(async (req, res) => {
+  const span = req.query.span === "day" ? "day" : "hour";
+  const at = String(req.query.at || "");
+  let from;
+  if (span === "day") from = /^\d{4}-\d{2}-\d{2}$/.test(at) ? new Date(`${at}T00:00:00${IST}`) : new Date(NaN);
+  else { from = new Date(at); if (!Number.isNaN(from.getTime())) from.setUTCMinutes(0, 0, 0); }
+  if (Number.isNaN(from.getTime())) return res.status(400).json({ error: "Choose an hour or a day.", code: "VALIDATION_ERROR" });
+  const to = new Date(from.getTime() + (span === "day" ? 86400000 : 3600000));
+  await apiMetrics.flush();
+  const q = (sql, replacements = [from, to]) => db.sequelize.query(sql, { replacements, type: QueryTypes.SELECT });
+  const [routes, addresses, first] = await Promise.all([
+    q(`SELECT route, partner_id, status, code, SUM(hits) hits, ROUND(SUM(total_ms)/SUM(hits)) avg_ms, MAX(max_ms) max_ms
+       FROM api_metrics WHERE hour >= ? AND hour < ? GROUP BY route, partner_id, status, code ORDER BY hits DESC`),
+    q(`SELECT method, path, route, partner_id, status, code, SUM(hits) hits
+       FROM api_misses WHERE hour >= ? AND hour < ? GROUP BY method, path, route, partner_id, status, code ORDER BY hits DESC, path LIMIT 300`),
+    q("SELECT MIN(hour) first FROM api_misses", []),
+  ]);
+  const num = rows => rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v])));
+  res.json({ span, from, to, routes: num(routes), addresses: num(addresses), addressesSince: first[0]?.first || null });
 });
 
 /* ---------------------------- partners ---------------------------- */

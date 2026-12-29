@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { adminApi, errorText } from "./adminApi";
 import { useAdminData, inr, num, when, istDate } from "./useAdminData";
 import { BarChart } from "./BarChart";
+import { BucketDetail, bucketText, routeName, reason } from "./trafficDetail";
 
 const STATUSES = ["SUCCESS", "PENDING", "INITIATED", "FAILED", "CANCELLED", "EXPIRED", "REFUNDED"];
 const STATUS_TONE = { SUCCESS: "good", PENDING: "warn", INITIATED: "info", FAILED: "bad", CANCELLED: "muted", EXPIRED: "muted", REFUNDED: "info" };
@@ -361,7 +362,19 @@ export function PaymentDetail({ user }) {
 
 /* ---------------------------- reports ---------------------------- */
 
+/** Every IST day from `from` to `to` (YYYY-MM-DD), with 0 where nothing was collected. */
+function everyDay(from, to, rows) {
+  const have = new Map(rows.map(r => [String(r.day).slice(0, 10), r]));
+  const out = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`), end = Date.parse(`${to}T00:00:00Z`); t <= end && out.length < 400; t += 86400000) {
+    const k = new Date(t).toISOString().slice(0, 10);
+    out.push({ day: k, amount: Number(have.get(k)?.amount || 0) });
+  }
+  return out;
+}
+
 export function Reports({ user }) {
+  const navigate = useNavigate();
   const [range, setRange] = useState({ from: istDate(-29), to: istDate(0) });
   const state = useAdminData(() => adminApi.reports(range), [range.from, range.to]);
   const d = state.data;
@@ -388,8 +401,10 @@ export function Reports({ user }) {
             <Tile label="Refunded" value={inr(totals.REFUNDED?.amount)} note={`${num(totals.REFUNDED?.orders)} orders`} />
           </div>
           <section className="adm-card">
-            <BarChart title={`Amount collected per day (${d.from} to ${d.to})`} series={[{ name: "Collected" }]} format={inr}
-              rows={d.byDay.map(r => ({ label: String(r.day).slice(5), values: [r.amount] }))} />
+            <BarChart title={`Amount collected per day (${shortDay(d.from)} to ${shortDay(d.to)})`} series={[{ name: "Collected" }]} format={inr}
+              rows={everyDay(d.from, d.to, d.byDay).map(r => ({ key: r.day, label: shortDay(r.day), long: bucketText("day", r.day), values: [r.amount] }))}
+              onSelect={r => r && navigate(`/admin/payments?${new URLSearchParams({ from: r.key, to: r.key, status: "SUCCESS" })}`)}
+              hint="Click a day to open its paid payments." />
           </section>
           <div className="adm-grid2">
             <ReportTable title="By fee category" rows={d.byCategory} first="category" />
@@ -427,25 +442,22 @@ function ReportTable({ title, rows, first }) {
 
 /* ---------------------------- API traffic ---------------------------- */
 
-const ROUTE_NAMES = {
-  "payment.initiate": "Start payment (public form)", "partner.initiate": "Start payment (partner portal)", "payment.checkout": "Payment page",
-  "payment.checkout.cancel": "Cancel on payment page", "payment.success": "Return from SBI (success)", "payment.failure": "Return from SBI (failure)",
-  "payment.return": "Return from SBI", "payment.callback": "SBI callback", "payment.sbipush-response": "SBI push", "payment.payment-response": "Receipt",
-  "payment.status": "Receipt status", "payment.partner.status": "Partner status check", "payment.partner.jwks.json": "Public keys (JWKS)",
-  "system.services": "Open services", "system.maintenance": "Maintenance notice", "system.health": "Health check", unmatched: "Unknown address (404)",
-};
+
+const shortDay = k => new Date(`${k}T00:00:00+05:30`).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
+const shortHour = k => new Date(k).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
 
 export function Traffic() {
   const [hours, setHours] = useState(24);
+  const [sel, setSel] = useState(null);
+  const span = hours <= 24 ? "hour" : "day";
   const state = useAdminData(() => adminApi.metrics(hours), [hours], { refreshMs: 60000 });
   const d = state.data;
-  const fmtBucket = b => hours <= 24 ? new Date(b).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : String(b).slice(5, 10);
   const total = d ? d.routes.reduce((a, r) => a + r.hits, 0) : 0;
   const misses = d ? d.routes.reduce((a, r) => a + r.client_errors + r.server_errors, 0) : 0;
   return (
     <>
       <PageHead title="API traffic">
-        <div className="adm-chips">{[[24, "24 hours"], [168, "7 days"], [720, "30 days"]].map(([h, t]) => <button key={h} type="button" className={`adm-chip${hours === h ? " on" : ""}`} aria-pressed={hours === h} onClick={() => setHours(h)}>{t}</button>)}</div>
+        <div className="adm-chips">{[[24, "24 hours"], [168, "7 days"], [720, "30 days"]].map(([h, t]) => <button key={h} type="button" className={`adm-chip${hours === h ? " on" : ""}`} aria-pressed={hours === h} onClick={() => { setHours(h); setSel(null); }}>{t}</button>)}</div>
       </PageHead>
       <p className="adm-muted">Hits are answered requests (status below 400); misses are refused or failed ones (4xx client errors, 5xx server errors). Counts only; no addresses or personal data are stored.</p>
       {!d ? <Loading state={state} /> : (
@@ -457,17 +469,20 @@ export function Traffic() {
             <Tile label="Server errors (5xx)" value={num(d.routes.reduce((a, r) => a + r.server_errors, 0))} tone={d.routes.some(r => r.server_errors) ? "warn" : null} />
           </div>
           <section className="adm-card">
-            <BarChart title={hours <= 24 ? "Requests per hour" : "Requests per day"} series={[{ name: "Hits" }, { name: "Misses" }]}
-              rows={d.series.map(s => ({ label: fmtBucket(s.bucket), values: [s.hits - s.misses, s.misses] }))} />
+            <BarChart title={span === "hour" ? "Requests per hour (IST)" : "Requests per day (IST)"} series={[{ name: "Hits" }, { name: "Misses" }]}
+              rows={d.series.map(s => ({ key: String(s.bucket), label: span === "hour" ? shortHour(s.bucket) : shortDay(s.bucket), long: bucketText(span, String(s.bucket)), values: [s.hits - s.misses, s.misses] }))}
+              selected={sel} onSelect={r => setSel(r ? r.key : null)}
+              hint="Click a bar (or Tab to it and press Enter) to see every request in that period: why each miss was refused and which address was asked for." />
           </section>
+          {sel && <BucketDetail key={sel} span={span} at={sel} onClose={() => setSel(null)} />}
           <section className="adm-card"><h2>By endpoint</h2>
             <div className="adm-table-wrap"><table className="adm-table"><thead><tr><th>Endpoint</th><th className="num">Requests</th><th className="num">Hits</th><th className="num">4xx</th><th className="num">5xx</th><th className="num">Avg ms</th><th className="num">Max ms</th></tr></thead>
-              <tbody>{d.routes.map(r => <tr key={r.route}><td>{ROUTE_NAMES[r.route] || r.route}<br /><small className="adm-muted adm-mono">{r.route}</small></td><td className="num">{num(r.hits)}</td><td className="num">{num(r.ok)}</td><td className="num">{num(r.client_errors)}</td><td className={`num${r.server_errors ? " adm-bad" : ""}`}>{num(r.server_errors)}</td><td className="num">{num(r.avg_ms)}</td><td className="num">{num(r.max_ms)}</td></tr>)}</tbody></table></div>
+              <tbody>{d.routes.map(r => <tr key={r.route}><td>{routeName(r.route)}<br /><small className="adm-muted adm-mono">{r.route}</small></td><td className="num">{num(r.hits)}</td><td className="num">{num(r.ok)}</td><td className="num">{num(r.client_errors)}</td><td className={`num${r.server_errors ? " adm-bad" : ""}`}>{num(r.server_errors)}</td><td className="num">{num(r.avg_ms)}</td><td className="num">{num(r.max_ms)}</td></tr>)}</tbody></table></div>
           </section>
           <section className="adm-card"><h2>Misses by reason</h2>
             {!d.codes.length ? <p className="adm-muted">No misses in this period.</p> : (
-              <table className="adm-table"><thead><tr><th>Endpoint</th><th>Status</th><th>Reason code</th><th className="num">Count</th></tr></thead>
-                <tbody>{d.codes.map(c => <tr key={`${c.route}${c.status}${c.code}`}><td>{ROUTE_NAMES[c.route] || c.route}</td><td>{c.status}</td><td className="adm-mono">{c.code || "—"}</td><td className="num">{num(c.hits)}</td></tr>)}</tbody></table>
+              <div className="adm-table-wrap"><table className="adm-table"><thead><tr><th>Endpoint</th><th>Status</th><th>Reason</th><th className="num">Count</th></tr></thead>
+                <tbody>{d.codes.map(c => <tr key={`${c.route}${c.status}${c.code}`}><td>{routeName(c.route)}</td><td><span className={`adm-pill ${c.status >= 500 ? "bad" : "warn"}`}>{c.status}</span></td><td>{reason(c)}{c.code && <><br /><small className="adm-mono adm-muted">{c.code}</small></>}</td><td className="num">{num(c.hits)}</td></tr>)}</tbody></table></div>
             )}
           </section>
         </>

@@ -31,6 +31,7 @@ export const adminApi = {
   paymentsCsvUrl: params => `${client.defaults.baseURL || ""}/api/admin/payments.csv?${new URLSearchParams(params)}`,
   csvUrl: params => `${client.defaults.baseURL || ""}/api/admin/reports.csv?${new URLSearchParams(params)}`,
   metrics: hours => get("/metrics", { hours }),
+  metricsBucket: params => get("/metrics/bucket", params),
   partners: () => get("/partners"),
   maintenance: () => get("/maintenance"),
   setMaintenance: body => send("post", "/maintenance", body),

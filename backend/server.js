@@ -106,7 +106,7 @@ const PORT = process.env.PORT || 4000;
     logger.info("database.connected");
     // Admin panel tables: created if missing (never altered or dropped here).
     const db = require("./src/models");
-    for (const name of ["AdminUser", "AdminSession", "AdminAudit", "PortalSetting", "MaintenanceWindow", "NotificationContact", "MailLog", "ApiMetric", "PartnerNotification", "PayerMail"]) {
+    for (const name of ["AdminUser", "AdminSession", "AdminAudit", "PortalSetting", "MaintenanceWindow", "NotificationContact", "MailLog", "ApiMetric", "PartnerNotification", "PayerMail", "ApiMiss"]) {
       await db[name].sync();
     }
     await require("./src/services/adminSchema").ensureAdminSchema();

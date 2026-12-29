@@ -35,6 +35,7 @@ router.post("/payments/:merchantTxnId/verify", canChange, admin.verifyPayment);
 router.get("/reports", admin.reports);
 router.get("/reports.csv", canChange, admin.reportCsv);
 router.get("/metrics", admin.metrics);
+router.get("/metrics/bucket", admin.metricsBucket);
 router.get("/partners", admin.partners);
 router.get("/maintenance", admin.maintenanceState);
 router.post("/maintenance", canChange, admin.setMaintenance);

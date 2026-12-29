@@ -4,6 +4,21 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Admin charts and the API traffic audit
+- Bar charts (API traffic, amount collected) fit their width (readable on phones), show every hour or day of the
+  period (empty ones as 0, so gaps are visible), and have a tooltip with the total. Bars can be selected by click
+  or by Tab + Enter; the table view gets a Details link per row.
+- Click a traffic bar: that hour or day opens below the chart with requests, hits, misses and server errors, the
+  main reason in one line, then every miss grouped by reason (status, plain-language explanation, error code) with
+  the addresses asked for and their counts, then what was answered (endpoint, count, average and maximum time).
+- Misses by reason on the traffic page now explain each code in plain words.
+- Click a day on the amount-collected chart to open that day's paid payments.
+- New table `api_misses` (created at startup): per hour, the method and address of each refused or failed API
+  request with its status and code. A known route is stored by its pattern, an unknown one by its path without the
+  query string; never the client's IP address or a request body. Kept 90 days (`API_MISSES_RETENTION_DAYS`).
+- New admin endpoint `GET /api/admin/metrics/bucket?span=hour|day&at=...` (admin and viewer accounts; team
+  accounts refused).
+
 ### Link previews
 - `index.html` has Open Graph and Twitter card tags ("JNTU-GV | Centralized e-Payment Portal"), so a shared link
   to the portal shows a title, description and image on WhatsApp, Facebook, LinkedIn and X.
