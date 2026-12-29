@@ -130,8 +130,11 @@ const initiateSchema = ({ partnerAmount }) => InitiateFields.superRefine((data, 
     }
 
     if (data.payment_category === "CERTIFICATE") {
-        const doc = DEGREE_DOCUMENTS[data.payment_subtype];
-        if (!Object.hasOwn(CERTIFICATE_FEES, data.payment_subtype) || !doc) {
+        // A partner may send any certificate type in the catalog (degreeDocuments, 23 since 29 Dec 2026); this
+        // portal's own forms only the six with a fee in CERTIFICATE_FEES (the others are marked partnerOnly).
+        const doc = Object.hasOwn(DEGREE_DOCUMENTS, data.payment_subtype || "") ? DEGREE_DOCUMENTS[data.payment_subtype] : null;
+        const ownForm = !partnerAmount;
+        if (!doc || (ownForm && (doc.partnerOnly || !Object.hasOwn(CERTIFICATE_FEES, data.payment_subtype)))) {
             issue("payment_subtype", "Select a valid certificate type");
         } else if (!partnerAmount && data.amount !== CERTIFICATE_FEES[data.payment_subtype]) {
             issue("amount", "Certificate fee does not match the selected certificate");

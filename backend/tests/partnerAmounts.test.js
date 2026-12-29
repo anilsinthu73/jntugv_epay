@@ -9,6 +9,37 @@ const special = extra => ({ ...base, course: "BTECH", payment_category: "SPECIAL
 const programme = extra => ({ ...base, student_roll: "CPDFCI-2027-0001", course: "CPDFCI", payment_category: "PROGRAMME", payment_subtype: "REGISTRATION", ...extra });
 const issues = (schema, data) => { const r = schema.safeParse(data); return r.success ? [] : r.error.issues.map(i => i.path.join(".")); };
 
+describe("certificate types (29 Dec 2026: all CMS certificate services)", () => {
+  const NEW = ["MOI", "INTL_VERIFICATION", "WES_POSTAL", "PC_CORRECTION", "CMM_CORRECTION", "MIGRATION_CORRECTION", "OD_CORRECTION",
+    "DUPLICATE_PC", "SECOND_DUPLICATE_PC", "DUPLICATE_CMM", "SECOND_DUPLICATE_CMM", "DUPLICATE_OD", "DUPLICATE_MIGRATION",
+    "CERT_VERIFICATION", "CGPA_PERCENTAGE", "MARKS_MEMO_CORRECTION", "DUPLICATE_MARKS_MEMO"];
+  const OLD = ["OD_Post_Conv", "OD_Pre_Conv", "PC", "CMM", "MIGRATION", "TRANSCRIPTS"];
+
+  test.each([...OLD, ...NEW])("partner EXAMS may send %s, at the amount it signs", subtype => {
+    expect(issues(PartnerInitiateSchema, certificate({ payment_subtype: subtype, amount: 650 }))).toEqual([]);
+  });
+
+  test("variable amounts are taken as signed (OD after convocation, transcripts, marks memos)", () => {
+    for (const [subtype, amount] of [["OD_Post_Conv", 1650], ["OD_Post_Conv", 2150], ["TRANSCRIPTS", 300], ["MARKS_MEMO_CORRECTION", 1150], ["DUPLICATE_MARKS_MEMO", 1650]]) {
+      expect(PartnerInitiateSchema.parse(certificate({ payment_subtype: subtype, amount })).amount).toBe(amount);
+    }
+  });
+
+  test.each(NEW)("this portal's own forms do not take %s", subtype => {
+    expect(issues(PaymentInitiateSchema, certificate({ payment_subtype: subtype, amount: 650 }))).toContain("payment_subtype");
+  });
+
+  test.each(["NOPE", "constructor", "toString", "__proto__", "moi", ""])("unknown type %p is refused", subtype => {
+    expect(issues(PartnerInitiateSchema, certificate({ payment_subtype: subtype, amount: 650 }))).toContain("payment_subtype");
+  });
+
+  test("the course list is unchanged (BBA and BCA are not accepted)", () => {
+    expect(issues(PartnerInitiateSchema, certificate({ payment_subtype: "MOI", amount: 650, course: "BBA" }))).toContain("course");
+    expect(issues(PartnerInitiateSchema, certificate({ payment_subtype: "MOI", amount: 650, course: "PHD" }))).toEqual([]);
+    expect(issues(PartnerInitiateSchema, certificate({ payment_subtype: "CMM", amount: 650, course: "PHD" }))).toContain("payment_subtype");
+  });
+});
+
 describe("partner amounts", () => {
   test.each([
     ["certificate", certificate({ amount: 300 })],

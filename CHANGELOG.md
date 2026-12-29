@@ -4,6 +4,16 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### All Examination portal certificate services
+- Partner EXAMS may send 23 certificate types (`payment_subtype`), up from 6: added `MOI`, `INTL_VERIFICATION`,
+  `WES_POSTAL`, `PC_CORRECTION`, `CMM_CORRECTION`, `MIGRATION_CORRECTION`, `OD_CORRECTION`, `DUPLICATE_PC`,
+  `SECOND_DUPLICATE_PC`, `DUPLICATE_CMM`, `SECOND_DUPLICATE_CMM`, `DUPLICATE_OD`, `DUPLICATE_MIGRATION`,
+  `CERT_VERIFICATION`, `CGPA_PERCENTAGE`, `MARKS_MEMO_CORRECTION`, `DUPLICATE_MARKS_MEMO` (names in
+  `backend/src/config/programmes.json`, shown on the payment page and receipt). Each is for every course.
+- Amounts stay the partner's: fixed or worked out (delayed years, copies, memos), accepted as signed.
+- This portal's own forms still offer only the original six, at their fee-table amounts (new types are `partnerOnly`).
+- Courses unchanged: BBA and BCA are not accepted.
+
 ### Admin charts and the API traffic audit
 - Bar charts (API traffic, amount collected) fit their width (readable on phones), show every hour or day of the
   period (empty ones as 0, so gaps are visible), and have a tooltip with the total. Bars can be selected by click

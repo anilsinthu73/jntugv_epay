@@ -122,7 +122,7 @@ Because only your private key can sign a request, keep it safe: a request signed
 |---|---|---|
 | `payment_category` | yes | `CERTIFICATE` |
 | `payment_type` | yes | `CERTIFICATE` |
-| `payment_subtype` | yes | `OD_Post_Conv`, `OD_Pre_Conv`, `PC`, `CMM`, `MIGRATION` or `TRANSCRIPTS` |
+| `payment_subtype` | yes | The certificate type, one of the 23 below. `CMM` is not issued for `PHD`; the others are for every course. The amount is the one your portal signs (fixed or worked out, e.g. by delayed years or number of copies) |
 | `amount` | yes | The fee your portal worked out, as a JSON number (e.g. `250`); charged exactly as sent |
 | `course` | yes | Programme code: `BTECH`, `MTECH`, `MCA`, `MBA`, `BPHARM`, `MPHARM`, `PHARMD`, `PHARMD_PB`, `PHD` |
 | `student_roll` | yes | Hall ticket number |
@@ -132,9 +132,37 @@ Because only your private key can sign a request, keep it safe: a request signed
 | `partner_ref` | yes | Your application number, 1–64 of `A–Z a–z 0–9 . _ / -`. Returned in the result. |
 | `return_url` | yes | Where to send the student afterwards: `https://exams.jntugv.edu.in/...` |
 
-Current certificate fees (₹), for reference; your portal sets the amount: OD after convocation 1500, OD before
-convocation 3500, PC 250, CMM 250, Migration 600, Transcripts 1000. Some certificates are not issued for every
-programme (for example, CMM for Ph.D.); those are refused.
+Certificate types (`payment_subtype`). The name is shown on the payment page and the receipt:
+
+| `payment_subtype` | Certificate |
+| --- | --- |
+| `OD_Post_Conv` | Original Degree (after convocation) |
+| `OD_Pre_Conv` | Original Degree (before convocation) |
+| `PC` | Provisional Certificate |
+| `CMM` | Consolidated Marks Memo |
+| `MIGRATION` | Migration Certificate |
+| `TRANSCRIPTS` | Transcripts |
+| `MOI` | Medium of Instruction Certificate |
+| `INTL_VERIFICATION` | International Verification (WES/CES/ICES/IQAS/NCEES/SPANTRAN) |
+| `WES_POSTAL` | Postal Charges for WES |
+| `PC_CORRECTION` | Provisional Certificate Correction |
+| `CMM_CORRECTION` | CMM Correction |
+| `MIGRATION_CORRECTION` | Migration Certificate Name Correction |
+| `OD_CORRECTION` | Original Degree Correction |
+| `DUPLICATE_PC` | Duplicate Provisional Certificate |
+| `SECOND_DUPLICATE_PC` | 2nd Duplicate PC onwards |
+| `DUPLICATE_CMM` | Duplicate CMM |
+| `SECOND_DUPLICATE_CMM` | 2nd Duplicate CMM onwards |
+| `DUPLICATE_OD` | Duplicate Original Degree |
+| `DUPLICATE_MIGRATION` | Duplicate Migration Certificate |
+| `CERT_VERIFICATION` | Certificate Verification |
+| `CGPA_PERCENTAGE` | Percentage of CGPA Certificate |
+| `MARKS_MEMO_CORRECTION` | Marks Memo Corrections |
+| `DUPLICATE_MARKS_MEMO` | Duplicate Marks Memo |
+
+Your portal sets the amount for every type, including postal charges and amounts that depend on delayed years,
+copies or memos; it is charged exactly as signed. A type not in this table, or `CMM` for `PHD`, is refused with
+`400 VALIDATION_ERROR` on `payment_subtype`.
 
 Reply `data` (inside the encrypted reply; `status` is the HTTP status):
 

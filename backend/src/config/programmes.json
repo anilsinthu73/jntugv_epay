@@ -28,7 +28,24 @@
     "PC":           { "name": "Provisional Certificate",              "programmes": "ALL" },
     "CMM":          { "name": "Consolidated Marks Memo",              "programmes": ["BTECH", "MTECH", "MCA", "MBA", "BPHARM", "MPHARM", "PHARMD", "PHARMD_PB"] },
     "MIGRATION":    { "name": "Migration Certificate",                "programmes": "ALL" },
-    "TRANSCRIPTS":  { "name": "Transcripts",                          "programmes": "ALL" }
+    "TRANSCRIPTS":  { "name": "Transcripts",                          "programmes": "ALL" },
+    "MOI":                    { "name": "Medium of Instruction Certificate", "programmes": "ALL", "partnerOnly": true },
+    "INTL_VERIFICATION":      { "name": "International Verification (WES/CES/ICES/IQAS/NCEES/SPANTRAN)", "programmes": "ALL", "partnerOnly": true },
+    "WES_POSTAL":             { "name": "Postal Charges for WES", "programmes": "ALL", "partnerOnly": true },
+    "PC_CORRECTION":          { "name": "Provisional Certificate Correction", "programmes": "ALL", "partnerOnly": true },
+    "CMM_CORRECTION":         { "name": "CMM Correction", "programmes": "ALL", "partnerOnly": true },
+    "MIGRATION_CORRECTION":   { "name": "Migration Certificate Name Correction", "programmes": "ALL", "partnerOnly": true },
+    "OD_CORRECTION":          { "name": "Original Degree Correction", "programmes": "ALL", "partnerOnly": true },
+    "DUPLICATE_PC":           { "name": "Duplicate Provisional Certificate", "programmes": "ALL", "partnerOnly": true },
+    "SECOND_DUPLICATE_PC":    { "name": "2nd Duplicate PC onwards", "programmes": "ALL", "partnerOnly": true },
+    "DUPLICATE_CMM":          { "name": "Duplicate CMM", "programmes": "ALL", "partnerOnly": true },
+    "SECOND_DUPLICATE_CMM":   { "name": "2nd Duplicate CMM onwards", "programmes": "ALL", "partnerOnly": true },
+    "DUPLICATE_OD":           { "name": "Duplicate Original Degree", "programmes": "ALL", "partnerOnly": true },
+    "DUPLICATE_MIGRATION":    { "name": "Duplicate Migration Certificate", "programmes": "ALL", "partnerOnly": true },
+    "CERT_VERIFICATION":      { "name": "Certificate Verification", "programmes": "ALL", "partnerOnly": true },
+    "CGPA_PERCENTAGE":        { "name": "Percentage of CGPA Certificate", "programmes": "ALL", "partnerOnly": true },
+    "MARKS_MEMO_CORRECTION":  { "name": "Marks Memo Corrections", "programmes": "ALL", "partnerOnly": true },
+    "DUPLICATE_MARKS_MEMO":   { "name": "Duplicate Marks Memo", "programmes": "ALL", "partnerOnly": true }
   },
 
   "certificateCourses": {
