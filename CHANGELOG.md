@@ -4,6 +4,12 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Link previews
+- `index.html` has Open Graph and Twitter card tags ("JNTU-GV | Centralized e-Payment Portal"), so a shared link
+  to the portal shows a title, description and image on WhatsApp, Facebook, LinkedIn and X.
+- New image `public/social/epay-og.jpg` (1200x630), made from the University logo and the campus photo already on
+  the site.
+
 ### Contributors page: nine build phases
 - The timeline now lists 6–15 Dec (live with SBI), 16–17 Dec (settlement tracking, production database),
   22–23 Dec (Special Supplementary payments live, notification of 22 Dec 2026) and 23–24 Dec (examination
