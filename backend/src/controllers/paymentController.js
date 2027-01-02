@@ -14,7 +14,7 @@ const { partnerResult } = require("../utils/partnerResult");
 
 const { paymentCharges, paidAt, settlementOf } = require("../utils/charges");
 
-// A partner's status call re-asks SBI about a paid order that is not settled yet, at most once per order
+// A partner's status call re-asks SBI about a paid order that is not paid out yet, at most once per order
 // in this many minutes (PARTNER_SETTLEMENT_RECHECK_MINUTES, default 60), so partner polling never floods SBI.
 const settlementRecheckMs = () => {
   const minutes = Number(process.env.PARTNER_SETTLEMENT_RECHECK_MINUTES);
@@ -23,7 +23,7 @@ const settlementRecheckMs = () => {
 
 function settlementDue(order) {
   const settlement = settlementOf(order);
-  if (!settlement || settlement.settled) return false;
+  if (!settlement || settlement.paid_out) return false;
   const last = Date.parse(settlement.last_checked_at || order.updatedAt || 0);
   return !Number.isFinite(last) || Date.now() - last >= settlementRecheckMs();
 }

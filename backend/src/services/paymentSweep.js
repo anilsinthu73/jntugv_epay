@@ -8,16 +8,16 @@
 //      SBI unreachable   -> left as it is and tried again on a later run.
 //   2. PENDING orders are re-checked with SBI until PENDING_DAYS old; after that they are logged
 //      for manual reconciliation with SBI (never closed automatically).
-//   3. SUCCESS orders not yet settled (SBI stage Payment Successful / In Clearing / Hold / Sighted) are re-checked
-//      once every CLEARANCE_RECHECK_HOURS until CLEARANCE_DAYS old, so the admin panel shows when SBI has
-//      settled them (Transaction Settled / Paid Out). The payment stays SUCCESS throughout.
+//   3. SUCCESS orders not yet paid out (SBI stage Payment Successful / In Clearing / Hold / Sighted / Transaction
+//      Settled) are re-checked once every CLEARANCE_RECHECK_HOURS until CLEARANCE_DAYS old, so the admin panel shows
+//      when SBI has paid them out (Transaction Paid Out). The payment stays SUCCESS throughout.
 //   4. Optional: CANCELLED / EXPIRED orders that never reached SBI are deleted after
 //      ABANDONED_ORDER_RETENTION_DAYS (unset = keep for ever). Paid, failed, pending and refunded
 //      orders are never deleted.
 const { Op, literal } = require("sequelize");
 const db = require("../models");
 const paymentService = require("./paymentService");
-const { SETTLED_DESCRIPTIONS } = require("../utils/sbiStatus");
+const { PAID_OUT_DESCRIPTIONS } = require("../utils/sbiStatus");
 const logger = require("../utils/logger");
 
 const Payment = db.Payment;
@@ -70,7 +70,8 @@ async function runOnce({ now = Date.now(), env = process.env } = {}) {
   if (cfg.clearanceDays) {
     const stage = "CASE WHEN JSON_VALID(gateway_response) THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(gateway_response, '$.statusDescription')), '') ELSE '' END";
     // Fixed descriptions from utils/sbiStatus.js (letters and spaces only), so they can be quoted directly.
-    const settled = SETTLED_DESCRIPTIONS.filter(d => /^[A-Za-z ]+$/.test(d)).map(d => `'${d}'`).join(", ");
+    // Until paid out: "Transaction Settled" still has SBI's payout to come.
+    const settled = PAID_OUT_DESCRIPTIONS.filter(d => /^[A-Za-z ]+$/.test(d)).map(d => `'${d}'`).join(", ");
     const unsettled = await Payment.findAll({
       where: {
         status: "SUCCESS",

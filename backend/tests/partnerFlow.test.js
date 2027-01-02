@@ -264,7 +264,7 @@ describe("return to the partner", () => {
     expect(claims.data).toEqual({ merchantTxnId: ORDER, partner_ref: "EXM-2026-000123", status: "SUCCESS", amount: "250.00", atrn: "5386708540212",
       payment_mode: "NB", paid_at: "2026-12-16 10:28:15",
       transaction_charge: "15.00", gst_on_charge: "2.70", total_charges: "17.70", charges_paid_by: "STUDENT", total_paid: "267.70",
-      settlement: { settled: false, stage: null, label: null, bank_description: null, last_checked_at: null } });
+      settlement: { settled: false, paid_out: false, category: "IN_PROCESS", stage: null, label: null, bank_description: null, last_checked_at: null } });
   });
 
   test("cancel on the payment page closes the order and returns a signed CANCELLED result", async () => {
@@ -347,18 +347,26 @@ describe("partner status", () => {
     let res = await signed("GET", `/api/payment/partner/status/${ORDER}`);
     expect(service.verifyTransactionWithBank).toHaveBeenCalledWith(ORDER);
     expect(res.body).toMatchObject({ status: "SUCCESS",
-      settlement: { settled: true, stage: "PAID_OUT", label: "Paid out", bank_description: "Transaction Paid Out" } });
+      settlement: { settled: true, paid_out: true, category: "PAID_OUT", stage: "PAID_OUT", label: "Paid out", bank_description: "Transaction Paid Out" } });
     // Asked 10 minutes ago: answered from what the portal holds, SBI is not asked.
     service.verifyTransactionWithBank.mockClear();
     service.getPartnerOrder.mockResolvedValueOnce(order("Payment In Clearing", 10));
     res = await signed("GET", `/api/payment/partner/status/${ORDER}`);
     expect(service.verifyTransactionWithBank).not.toHaveBeenCalled();
     expect(res.body.settlement).toMatchObject({ settled: false, stage: "CLEARING", label: "In clearing" });
-    // Already settled: never asked again.
-    service.getPartnerOrder.mockResolvedValueOnce(order("Transaction Settled", 600));
+    // Settled but not paid out, last asked 10 hours ago: SBI is asked again (the payout is still to come).
+    const settled = order("Transaction Settled", 600);
+    service.getPartnerOrder.mockResolvedValueOnce(settled).mockResolvedValueOnce(settled);
+    service.verifyTransactionWithBank.mockResolvedValueOnce(settled);
+    res = await signed("GET", `/api/payment/partner/status/${ORDER}`);
+    expect(service.verifyTransactionWithBank).toHaveBeenCalledTimes(1);
+    expect(res.body.settlement).toMatchObject({ settled: true, paid_out: false, category: "AWAITING_PAYOUT", stage: "SETTLED" });
+    // Paid out: never asked again.
+    service.verifyTransactionWithBank.mockClear();
+    service.getPartnerOrder.mockResolvedValueOnce(order("Transaction Paid Out", 6000));
     res = await signed("GET", `/api/payment/partner/status/${ORDER}`);
     expect(service.verifyTransactionWithBank).not.toHaveBeenCalled();
-    expect(res.body.settlement).toMatchObject({ settled: true, stage: "SETTLED" });
+    expect(res.body.settlement).toMatchObject({ paid_out: true, category: "PAID_OUT" });
     // SBI unreachable: the last known stage is still returned.
     service.getPartnerOrder.mockResolvedValueOnce(order("Transaction Hold", 120));
     service.verifyTransactionWithBank.mockRejectedValueOnce(new Error("timeout"));

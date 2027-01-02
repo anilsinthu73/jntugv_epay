@@ -37,6 +37,27 @@ function Tile({ label: name, value, note, tone }) {
   return <div className={`adm-tile${tone ? ` ${tone}` : ""}`}><span>{name}</span><strong>{value}</strong>{note && <small>{note}</small>}</div>;
 }
 
+// The three payout categories of paid orders (backend utils/sbiStatus.js PAYOUT_CATEGORIES): key, name, tone,
+// the clearance filter that lists them, and what it means.
+const PAYOUT = [
+  ["PAID_OUT", "Paid out to University account", "good", "PAID_OUT", "SBI has processed the payout"],
+  ["AWAITING_PAYOUT", "Settled, awaiting payout", "info", "SETTLED", "settled by SBI, payout to come"],
+  ["IN_PROCESS", "In process", "warn", "UNSETTLED", "successful, SBI settlement not complete"],
+];
+const PAYOUT_NAME = Object.fromEntries(PAYOUT.map(([k, n]) => [k, n]));
+/** Three tiles: paid out, awaiting payout, in process. link(stage) gives each tile's list, if any. */
+function PayoutTiles({ totals, link }) {
+  return (
+    <div className="adm-tiles adm-payout" role="group" aria-label="Paid payments by payout">
+      {PAYOUT.map(([key, name, tone, stage, note]) => {
+        const t = totals?.[key] || { count: 0, amount: 0 };
+        const body = <><span>{name}</span><strong>{inr(t.amount)}</strong><small>{num(t.count)} {t.count === 1 ? "payment" : "payments"} · {note}</small></>;
+        return link ? <Link key={key} className={`adm-tile ${tone}`} to={link(stage)}>{body}</Link> : <div key={key} className={`adm-tile ${tone}`}>{body}</div>;
+      })}
+    </div>
+  );
+}
+
 /* ---------------------------- overview ---------------------------- */
 
 export function Overview() {
@@ -61,9 +82,10 @@ export function Overview() {
         <Tile label="Paid, last 30 days" value={inr(paid("month").amount)} note={`${num(paid("month").count)} payments · ${num(unpaid("month"))} not completed`} />
         <Tile label="Open payments" value={num(p.open)} note="started or awaiting SBI" />
         <Tile label="API requests (24 h)" value={num(d.traffic.hits)} note={`${num(d.traffic.misses)} misses (${missRate}%) · ${num(d.traffic.errors)} server errors`} tone={d.traffic.errors ? "warn" : null} />
-        <Tile label="Paid, not settled yet (30 days)" value={inr(d.clearance?.amount || 0)} note={`${num(d.clearance?.unsettled || 0)} payments in clearing with SBI`} />
         <Tile label="Pending > 7 days" value={num(p.stalePending)} note="reconcile with SBI" tone={p.stalePending ? "warn" : null} />
       </div>
+      <h2 className="adm-section-title">Paid in the last 30 days, by payout (SBI)</h2>
+      <PayoutTiles totals={d.payout} link={stage => `/admin/payments?${new URLSearchParams({ from: istDate(-29), to: istDate(0), status: "SUCCESS", stage })}`} />
       {d.tests?.orders > 0 && (
         <p className="adm-test-note">Not counted above: <strong>{num(d.tests.orders)} partner test {d.tests.orders === 1 ? "payment" : "payments"}</strong> in the last 30 days ({num(d.tests.paid)} paid, {inr(d.tests.amount)}). <Link to="/admin/payments?test=test">See test payments</Link></p>
       )}
@@ -152,6 +174,11 @@ export function Payments({ user }) {
     test: get("test") || "live" };
   const query = Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && !(k === "sort" && v === "newest") && !(k === "size" && v === "25") && !(k === "test" && v === "live") && !(k === "by" && (v === "all" || !filters.q))));
   const state = useAdminData(() => adminApi.payments(query), [params.toString()]);
+  const [payoutRun, setPayoutRun] = useState(null);
+  const askPayout = async () => {
+    setPayoutRun({ busy: true });
+    try { setPayoutRun(await adminApi.payoutCheck()); state.reload(); } catch (err) { setPayoutRun({ error: errorText(err) }); }
+  };
   const [form, setForm] = useState({ q: filters.q, min: filters.min, max: filters.max });
   const [more, setMore] = useState(Boolean(filters.min || filters.max || filters.sort !== "newest" || filters.mode));
   const set = (changes) => {
@@ -165,7 +192,7 @@ export function Payments({ user }) {
   const choices = d?.choices || { categories: [], modes: [] };
   const active = FILTER_KEYS.filter(k => filters[k]);
   const chipText = k => ({
-    status: `Status: ${label(filters.status)}`, stage: `Clearance: ${filters.stage === "UNSETTLED" ? "not settled yet" : STAGES.find(x => x[0] === filters.stage)?.[1] || filters.stage}`,
+    status: `Status: ${label(filters.status)}`, stage: `Clearance: ${filters.stage === "UNSETTLED" ? "not settled yet" : filters.stage === "NOT_PAID_OUT" ? "not paid out yet" : STAGES.find(x => x[0] === filters.stage)?.[1] || filters.stage}`,
     category: `Category: ${label(filters.category)}`, cert: `Certificate: ${DEGREE_DOCUMENTS[filters.cert]?.name || filters.cert}`, partner: `Source: ${SOURCES.find(x => x[0] === filters.partner)?.[1] || filters.partner}`,
     mode: `Pay mode: ${MODES[filters.mode] || filters.mode}`, min: `From ${inr(filters.min)}`, max: `Up to ${inr(filters.max)}`, q: `${{ roll: "Roll / application no.", name: "Name" }[filters.by] || "Search"}: "${filters.q}"`,
   })[k];
@@ -179,6 +206,7 @@ export function Payments({ user }) {
       <PageHead title={scope ? `${scopeName(scope)} payments` : "Payments"}>
         {canCsv && <a className="adm-btn" href={csv({})} title="Everything matching the filters below">{filters.test === "test" ? "Download test payments (CSV)" : "Download (CSV)"}</a>}
         {canCsv && filters.status !== "SUCCESS" && <a className="adm-btn adm-btn-quiet" href={csv({ status: "SUCCESS" })}>Paid only (CSV)</a>}
+        {user?.role === "admin" && <button type="button" className="adm-btn adm-btn-quiet" disabled={payoutRun?.busy} onClick={askPayout} title="Ask SBI now about paid orders of the last 30 days that are not paid out yet">Ask SBI for payout status</button>}
         <button type="button" className="adm-btn adm-btn-quiet" onClick={state.reload}>Refresh</button>
       </PageHead>
       {scope && <StatusGuide />}
@@ -200,7 +228,7 @@ export function Payments({ user }) {
         </div>
         <div className="adm-filter-row">
           <label>Status<select value={filters.status} onChange={e => set({ status: e.target.value })}><option value="">All</option>{STATUSES.map(x => <option key={x} value={x}>{label(x)}</option>)}</select></label>
-          <label>Clearance (SBI)<select value={filters.stage} onChange={e => set({ stage: e.target.value })}><option value="">All</option><option value="UNSETTLED">Paid, not settled yet</option>{STAGES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
+          <label>Clearance (SBI)<select value={filters.stage} onChange={e => set({ stage: e.target.value })}><option value="">All</option><option value="NOT_PAID_OUT">Paid, not paid out yet</option><option value="UNSETTLED">Paid, not settled yet</option>{STAGES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
           {!scope && <label>Category<select value={filters.category} onChange={e => set({ category: e.target.value, ...(e.target.value !== "CERTIFICATE" ? { cert: "" } : {}) })}><option value="">All</option>{[...new Set([...choices.categories, filters.category].filter(Boolean))].map(c => <option key={c} value={c}>{label(c)}</option>)}</select></label>}
           {(!scope || scope === "CERTIFICATE") && (!filters.category || filters.category === "CERTIFICATE") && (
             <label>Certificate type<select value={filters.cert} onChange={e => set({ cert: e.target.value, ...(e.target.value && !scope ? { category: "CERTIFICATE" } : {}) })}>
@@ -241,6 +269,16 @@ export function Payments({ user }) {
       )}
       {d && filters.test === "live" && d.hidden > 0 && (
         <p className="adm-test-note">{num(d.hidden)} partner test {d.hidden === 1 ? "payment matches" : "payments match"} these filters and {d.hidden === 1 ? "is" : "are"} not shown or counted. <button type="button" className="adm-link" onClick={() => set({ test: "test" })}>Show test payments</button></p>
+      )}
+      {payoutRun && (
+        <div className={`adm-banner ${payoutRun.error ? "bad" : "info"}`} role="status">
+          {payoutRun.busy ? "Asking SBI for the payout status of paid orders not yet paid out… this takes up to half a minute."
+            : payoutRun.error ? payoutRun.error
+            : <>Asked SBI about <strong>{num(payoutRun.checked)}</strong> paid {payoutRun.checked === 1 ? "order" : "orders"} not yet paid out: <strong>{num(payoutRun.nowPaidOut)}</strong> now paid out ({inr(payoutRun.nowPaidOutAmount)}){payoutRun.failed ? `, ${num(payoutRun.failed)} could not be checked` : ""}{payoutRun.remaining ? `; ${num(payoutRun.remaining)} more to ask, press again in 2 minutes` : ""}.</>}
+        </div>
+      )}
+      {d && (!filters.status || filters.status === "SUCCESS") && d.payout && (
+        <PayoutTiles totals={d.payout} link={stage => { const { page, ...rest } = query; return `/admin/payments?${new URLSearchParams({ ...rest, status: "SUCCESS", stage })}`; }} />
       )}
       {d && (
         <div className="adm-summary" role="group" aria-label="Totals for these filters">
@@ -331,14 +369,14 @@ export function PaymentDetail({ user }) {
         <div className="adm-stack">
           {o.status === "SUCCESS" && (
             <section className="adm-card">
-              <h2>Settlement {settlement?.settled ? <span className="adm-pill good">Settled</span> : <span className="adm-pill warn">Not settled yet</span>}</h2>
+              <h2>Settlement {settlement?.category && <span className={`adm-pill ${PAYOUT.find(p => p[0] === settlement.category)?.[2] || "warn"}`}>{PAYOUT_NAME[settlement.category]}</span>}</h2>
               <dl className="adm-dl">
                 <dt>Clearance (SBI)</dt><dd>{clearance ? <><Clearance c={clearance} /> <small className="adm-muted">{clearance.note}</small></> : "Not checked yet"}</dd>
                 <dt>SBI status</dt><dd>{bank?.bankStatus ? `${bank.bankStatus}${bank.statusDescription ? ` · ${bank.statusDescription}` : ""}` : bank?.statusDescription || "—"}</dd>
                 <dt>Last checked with SBI</dt><dd>{bank?.verifiedAt ? when(bank.verifiedAt) : "—"}</dd>
               </dl>
-              {!settlement?.settled && <p className="adm-muted adm-small">{state.data.recheck?.days
-                ? `The portal asks SBI again every ${state.data.recheck.hours === 1 ? "hour" : `${state.data.recheck.hours} hours`} until SBI settles it (for ${state.data.recheck.days} days); press Re-check with SBI for the stage right now.`
+              {!settlement?.paid_out && <p className="adm-muted adm-small">{state.data.recheck?.days
+                ? `The portal asks SBI again every ${state.data.recheck.hours === 1 ? "hour" : `${state.data.recheck.hours} hours`} until SBI pays it out (for ${state.data.recheck.days} days); press Re-check with SBI for the stage right now.`
                 : "The portal no longer follows paid orders to settlement; press Re-check with SBI for the stage right now."}</p>}
             </section>
           )}
@@ -423,6 +461,9 @@ export function Reports({ user }) {
             <ReportTable title="By fee category" rows={d.byCategory} first="category" />
             <ReportTable title="By source" rows={d.byPartner} first="partner" />
             <ReportTable title="Paid, by pay mode" rows={d.byMode} first="mode" />
+            <section className="adm-card"><h2>Paid, by payout (SBI)</h2><table className="adm-table"><thead><tr><th>Category</th><th className="num">Orders</th><th className="num">Amount</th></tr></thead>
+              <tbody>{PAYOUT.map(([key, name, tone]) => <tr key={key}><td><span className={`adm-pill ${tone}`}>{name}</span></td><td className="num">{num(d.byPayout?.[key]?.count || 0)}</td><td className="num">{inr(d.byPayout?.[key]?.amount || 0)}</td></tr>)}</tbody></table>
+              <p className="adm-muted adm-small">Paid out is SBI's word; Finance confirms each payout against the University's bank statement.</p></section>
             <section className="adm-card"><h2>Paid, by clearance (SBI)</h2><table className="adm-table"><thead><tr><th>Stage</th><th className="num">Orders</th><th className="num">Amount</th></tr></thead>
               <tbody>{(d.byStage || []).map(r => <tr key={r.stage || "none"}><td>{r.clearance ? <Clearance c={r.clearance} /> : <span className="adm-muted">Not checked yet</span>}</td><td className="num">{num(r.orders)}</td><td className="num">{inr(r.amount)}</td></tr>)}</tbody></table></section>
             {d.tests?.length > 0 && (

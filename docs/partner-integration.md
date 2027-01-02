@@ -337,7 +337,7 @@ The encrypted reply's `data`:
   "amount": "250.00", "atrn": "1234567890123", "bank_reference": "987654321098", "payment_mode": "UPI",
   "paid_at": "2026-12-14 15:35:00", "transaction_charge": "0.00", "gst_on_charge": "0.00", "total_charges": "0.00",
   "charges_paid_by": null, "total_paid": "250.00",
-  "settlement": { "settled": false, "stage": "CLEARING", "label": "In clearing",
+  "settlement": { "settled": false, "paid_out": false, "category": "IN_PROCESS", "stage": "CLEARING", "label": "In clearing",
                   "bank_description": "Payment In Clearing", "last_checked_at": "2026-12-15T21:30:00.000Z" },
   "updated_at": "2026-12-15T21:30:00.000Z" }
 ```
@@ -352,31 +352,33 @@ orders are re-checked with SBI on each call. Use it when the student never comes
 `status` is `SUCCESS`. The same order once SBI has paid it out:
 
 ```json
-"settlement": { "settled": true, "stage": "PAID_OUT", "label": "Paid out",
+"settlement": { "settled": true, "paid_out": true, "category": "PAID_OUT", "stage": "PAID_OUT", "label": "Paid out",
                 "bank_description": "Transaction Paid Out", "last_checked_at": "2026-12-17T21:30:00.000Z" }
 ```
 
-| `stage` | `settled` | Meaning |
-|---|---|---|
-| `SUCCESSFUL` | `false` | Paid; SBI has not started clearing it yet |
-| `CLEARING` | `false` | In SBI's clearing (normally 1 to 3 working days) |
-| `HOLD` | `false` | Held by SBI for a risk check; the University takes it up with SBI |
-| `SIGHTED` | `false` | Matched by SBI in reconciliation |
-| `SETTLED` | `true` | Settled by SBI |
-| `PAID_OUT` | `true` | Paid out to the University's account |
-| `OTHER` | `false` | A stage SBI has not described to us; `label` carries SBI's words |
-| `null` | `false` | SBI has given no stage yet |
+| `stage` | `settled` | `paid_out` | `category` | Meaning |
+|---|---|---|---|---|
+| `SUCCESSFUL` | `false` | `false` | `IN_PROCESS` | Paid; SBI has not started clearing it yet |
+| `CLEARING` | `false` | `false` | `IN_PROCESS` | In SBI's clearing (normally 1 to 3 working days) |
+| `HOLD` | `false` | `false` | `IN_PROCESS` | Held by SBI for a risk check; the University takes it up with SBI |
+| `SIGHTED` | `false` | `false` | `IN_PROCESS` | Matched by SBI in reconciliation |
+| `SETTLED` | `true` | `false` | `AWAITING_PAYOUT` | Settled by SBI; the payout to the University's account is still to come |
+| `PAID_OUT` | `true` | `true` | `PAID_OUT` | Paid out to the University's account |
+| `OTHER` | `false` | `false` | `IN_PROCESS` | A stage SBI has not described to us; `label` carries SBI's words |
+| `null` | `false` | `false` | `IN_PROCESS` | SBI has given no stage yet |
+
+`paid_out` and `category` were added on 2 Jan 2027; `settled` keeps its meaning (settled or paid out).
 
 `bank_description` is SBI's own wording; `last_checked_at` is when this portal last asked SBI. The portal asks SBI
-about every unsettled paid order once a day for 10 days, and again on your status call when the last check is more
-than an hour old. Calling more often than hourly returns the same answer.
+about every paid order not yet paid out every 2 hours for 10 days, and again on your status call when the last check
+is more than an hour old. Calling more often than hourly returns the same answer.
 
 **How to use it:**
 
 1. **Confirm the application when `status` is `SUCCESS`.** The payment has already been verified with SBI by ATRN,
    order and amount. Do not wait for `settled`: settlement takes working days and is the University's reconciliation
    with SBI, not proof that the student paid.
-2. **Record the settlement for your books.** A daily job may call this endpoint for paid orders whose `settled` is
+2. **Record the settlement for your books.** A daily job may call this endpoint for paid orders whose `paid_out` is
    `false` and store the stage when it turns `true`.
 3. **Withdraw the confirmation only when `status` becomes `REFUNDED`** (SBI reversed the payment); ask the student
    to pay again. A `HOLD` stage or a slow settlement does not change the application: the University handles it with

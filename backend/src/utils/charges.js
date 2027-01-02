@@ -7,7 +7,7 @@
 //     paid by the student on top of the fee.
 // Amounts are strings with 2 decimals, like `amount` in the partner messages.
 
-const { clearanceOf } = require("./sbiStatus");
+const { clearanceOf, payoutCategory } = require("./sbiStatus");
 
 const money = n => (Math.round(Number(n) * 100) / 100).toFixed(2);
 
@@ -49,6 +49,8 @@ function settlementOf(order) {
   const stage = clearanceOf(order.status, bank.statusDescription);
   return {
     settled: Boolean(stage?.done),
+    paid_out: stage?.key === "PAID_OUT", // true only once SBI has paid it out to the University account
+    category: payoutCategory(stage?.key || "OTHER"), // PAID_OUT, AWAITING_PAYOUT or IN_PROCESS
     stage: stage?.key || null,          // SUCCESSFUL, CLEARING, HOLD, SIGHTED, SETTLED, PAID_OUT or OTHER
     label: stage?.label || null,
     bank_description: stage?.description || null, // SBI's own words

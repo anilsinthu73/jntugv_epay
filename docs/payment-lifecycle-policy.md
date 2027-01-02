@@ -25,7 +25,7 @@ order and shown in the admin panel and the CSV as "SBI stage".
 | Payment In Clearing | Successful; comes right after payment success, settlement under way |
 | Transaction Hold | Successful; held because of high risk specified by RFC |
 | Payment Sighted | Successful; reconciliation files received from the gateway the day after the transaction |
-| Transaction Settled | Successful; settled |
+| Transaction Settled | Successful; settled by SBI, payout to the University account still to come |
 | Transaction Paid Out | Successful; paid out |
 
 \* A closed order is never charged again from its link. If SBI later reports it as paid (`SUCCESS`) or refunded,
@@ -59,9 +59,9 @@ A background job in the payment server, one run at a time:
 | `PAYMENT_SWEEP_BATCH` | 25 | Orders checked with SBI per run, oldest first, 1 second apart |
 | `PAYMENT_OPEN_MINUTES` | 30 | An `INITIATED` order is checked only after this (never under 20; the link lasts 15) |
 | `PAYMENT_PENDING_RECHECK_DAYS` | 7 | `PENDING` orders are re-checked with SBI until this age |
-| `PAYMENT_CLEARANCE_DAYS` | 10 | Paid orders not yet settled are followed with SBI until this age; `off` stops it |
-| `PAYMENT_CLEARANCE_RECHECK_HOURS` | 2 | How often one paid, unsettled order is re-checked |
-| `PARTNER_SETTLEMENT_RECHECK_MINUTES` | 60 | A partner's status call re-checks a paid, unsettled order with SBI at most this often |
+| `PAYMENT_CLEARANCE_DAYS` | 10 | Paid orders not yet paid out are followed with SBI until this age; `off` stops it |
+| `PAYMENT_CLEARANCE_RECHECK_HOURS` | 2 | How often one paid order not yet paid out is re-checked |
+| `PARTNER_SETTLEMENT_RECHECK_MINUTES` | 60 | A partner's status call re-checks a paid order not yet paid out with SBI at most this often |
 | `ABANDONED_ORDER_RETENTION_DAYS` | not set | Deletion of abandoned orders (section 4); not set = keep |
 
 Each run:
@@ -69,8 +69,10 @@ Each run:
 1. `INITIATED` orders past the window are checked with SBI: SBI's status is applied; **"No Records Found" → `EXPIRED`**.
 2. `PENDING` orders are re-checked with SBI. Older than the re-check period, they are counted in the log as
    needing manual reconciliation with SBI; they are never closed automatically.
-3. `SUCCESS` orders that SBI has not settled yet (Payment Successful, Payment In Clearing, Transaction Hold,
-   Payment Sighted) are re-checked every 2 hours (`PAYMENT_CLEARANCE_RECHECK_HOURS`) until settled (Transaction Settled or Paid Out) or 10 days old.
+3. `SUCCESS` orders that SBI has not paid out yet (Payment Successful, Payment In Clearing, Transaction Hold,
+   Payment Sighted, Transaction Settled) are re-checked every 2 hours (`PAYMENT_CLEARANCE_RECHECK_HOURS`) until
+   Transaction Paid Out or 10 days old. Until 2 Jan 2027 they stopped at Transaction Settled, so settled orders
+   already paid out by SBI still showed as settled.
    The status stays `SUCCESS`; only the stored SBI stage changes, and the admin panel shows it. Partner portals
    see it as `settlement` in their result and status check, and confirm the application on `SUCCESS` without
    waiting for settlement ([partner integration](partner-integration.md), section 6).

@@ -488,8 +488,8 @@ describe("payment filters", () => {
     expect(db.Payment.findAll.mock.calls[0][0].where).toMatchObject({ payment_mode: "UPI" });
     expect(res.headers["content-disposition"]).toMatch(/-with-tests-/);
     const [head, row] = res.text.replace(/^\uFEFF/, "").split("\r\n");
-    expect(head.split(",").slice(-6)).toEqual(["Test payment", "Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled"]);
-    expect(row.split(",").slice(-6)).toEqual(["Yes", "0.01", "0.00", "STUDENT", "1.01", "No"]);
+    expect(head.split(",").slice(-7)).toEqual(["Test payment", "Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled", "Payout"]);
+    expect(row.split(",").slice(-7)).toEqual(["Yes", "0.01", "0.00", "STUDENT", "1.01", "No", "In process"]);
     expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "report.export", detail: expect.stringMatching(/test=all mode=UPI min=1$/) }));
   });
 
@@ -824,5 +824,65 @@ describe("expired orders left out; reference numbers as text in the CSV (2 Jan 2
     const sqls = db.sequelize.query.mock.calls.map(c => c[0]).filter(s => !/status\s*=\s*'SUCCESS' AND/.test(s));
     expect(sqls.length).toBeGreaterThan(3);
     for (const s of sqls) expect(s).toMatch(/status <> 'EXPIRED'/);
+  });
+});
+
+describe("payout categories and asking SBI for the payout status (2 Jan 2027)", () => {
+  const paymentService = require("../src/services/paymentService");
+  const gr = d => JSON.stringify({ statusDescription: d });
+
+  test("the payments list gives paid out, awaiting payout and in process totals", async () => {
+    user.role = "viewer";
+    const cookie = cookieOf(await login());
+    db.Payment.findAndCountAll.mockResolvedValue({ rows: [], count: 0 });
+    db.Payment.findAll.mockImplementation(async q => (q.group?.[0]?.val === "category"
+      ? [{ category: "PAID_OUT", n: "205", amount: "444302.00" }, { category: "IN_PROCESS", n: "14", amount: "54300.00" }] : []));
+    let res = await request(app).get("/api/admin/payments").set("Cookie", cookie);
+    expect(res.body.payout).toEqual({ PAID_OUT: { count: 205, amount: 444302 }, AWAITING_PAYOUT: { count: 0, amount: 0 }, IN_PROCESS: { count: 14, amount: 54300 } });
+    const call = db.Payment.findAll.mock.calls.find(([q]) => q.group?.[0]?.val === "category")[0];
+    expect(call.where.status).toBe("SUCCESS");
+    db.Payment.findAll.mockClear();
+    res = await request(app).get("/api/admin/payments?status=FAILED").set("Cookie", cookie);
+    expect(res.body.payout.PAID_OUT.count).toBe(0); // a list of failed orders has no payouts
+    expect(db.Payment.findAll.mock.calls.find(([q]) => q.group?.[0]?.val === "category")).toBeUndefined();
+    expect((await request(app).get("/api/admin/payments?stage=NOT_PAID_OUT").set("Cookie", cookie)).status).toBe(200);
+    db.Payment.findAll.mockReset();
+  });
+
+  test("reports group SBI stages into the three categories", async () => {
+    user.role = "viewer";
+    const cookie = cookieOf(await login());
+    db.sequelize.query.mockImplementation(async sql => (/GROUP BY stage/.test(sql)
+      ? [{ stage: "Transaction Paid Out", orders: 184, amount: "409152.00" }, { stage: "Transaction Settled", orders: 21, amount: "35150.00" },
+         { stage: "Payment In Clearing", orders: 13, amount: "51150.00" }, { stage: "Payment Success", orders: 1, amount: "3150.00" }] : []));
+    const res = await request(app).get("/api/admin/reports").set("Cookie", cookie);
+    expect(res.body.byPayout).toEqual({ PAID_OUT: { count: 184, amount: 409152 }, AWAITING_PAYOUT: { count: 21, amount: 35150 }, IN_PROCESS: { count: 14, amount: 54300 } });
+    db.sequelize.query.mockReset();
+  });
+
+  test("ask SBI now: re-checks orders not paid out, says what moved, one run at a time and not twice within 2 minutes", async () => {
+    user.role = "admin";
+    const cookie = cookieOf(await login());
+    const { Op } = require("sequelize");
+    db.Payment.findAll.mockResolvedValue([{ merchantTxnId: "JNTUGVs1", amount: "650.00", gateway_response: gr("Transaction Settled") },
+      { merchantTxnId: "JNTUGVs2", amount: "2150.00", gateway_response: gr("Payment In Clearing") }, { merchantTxnId: "JNTUGVs3", amount: "100.00", gateway_response: gr("Payment In Clearing") }]);
+    db.Payment.count.mockResolvedValue(3);
+    paymentService.verifyTransactionWithBank.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("down"));
+    db.Payment.findOne.mockResolvedValueOnce({ gateway_response: gr("Transaction Paid Out") }).mockResolvedValueOnce({ gateway_response: gr("Transaction Paid Out") });
+    const res = await request(app).post("/api/admin/payments/payout-check").set("Cookie", cookie).set("X-Admin-Request", "1");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ checked: 3, failed: 1, nowPaidOut: 2, nowPaidOutAmount: 2800, moved: { "AWAITING_PAYOUT->PAID_OUT": 1, "IN_PROCESS->PAID_OUT": 1 }, remaining: 0 });
+    const where = db.Payment.findAll.mock.calls.at(-1)[0].where;
+    expect(where.status).toBe("SUCCESS");
+    expect(where[Op.and][0].val).toMatch(/NOT IN \('Transaction Paid Out'\)$/);
+    expect(db.AdminAudit.create).toHaveBeenCalledWith(expect.objectContaining({ action: "payment.payout_check" }));
+    const again = await request(app).post("/api/admin/payments/payout-check").set("Cookie", cookie).set("X-Admin-Request", "1");
+    expect(again.status).toBe(429);
+  });
+
+  test("a viewer cannot ask SBI for the payout status", async () => {
+    user.role = "viewer";
+    const cookie = cookieOf(await login());
+    expect((await request(app).post("/api/admin/payments/payout-check").set("Cookie", cookie).set("X-Admin-Request", "1")).status).toBe(403);
   });
 });

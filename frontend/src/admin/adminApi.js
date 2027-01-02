@@ -27,6 +27,7 @@ export const adminApi = {
   payments: params => get("/payments", params),
   payment: id => get(`/payments/${encodeURIComponent(id)}`),
   verifyPayment: id => send("post", `/payments/${encodeURIComponent(id)}/verify`),
+  payoutCheck: () => send("post", "/payments/payout-check"),
   reports: params => get("/reports", params),
   paymentsCsvUrl: params => `${client.defaults.baseURL || ""}/api/admin/payments.csv?${new URLSearchParams(params)}`,
   csvUrl: params => `${client.defaults.baseURL || ""}/api/admin/reports.csv?${new URLSearchParams(params)}`,

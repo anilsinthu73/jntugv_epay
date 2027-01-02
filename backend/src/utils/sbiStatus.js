@@ -37,8 +37,22 @@ const SUCCESS_STAGES = [
 // SBI words some stages differently in different replies (e.g. "Payment Success" and "Payment Successful").
 const STAGE_BY_DESCRIPTION = new Map(SUCCESS_STAGES.flatMap(s => [s.description, ...(s.aliases || [])].map(d => [d.toLowerCase(), s])));
 const STAGE_BY_KEY = new Map(SUCCESS_STAGES.map(s => [s.key, s]));
-// Descriptions of settled money: the sweep stops re-checking these.
+// Descriptions of settled money (Transaction Settled or Paid Out).
 const SETTLED_DESCRIPTIONS = SUCCESS_STAGES.filter(s => s.done).map(s => s.description);
+// Paid out to the University account: the last stage. The sweep and partner status calls keep asking SBI
+// until a paid order reaches it ("Transaction Settled" still has the payout to come; 2 Jan 2027).
+const PAID_OUT_DESCRIPTIONS = SUCCESS_STAGES.filter(s => s.key === "PAID_OUT").map(s => s.description);
+// The three payout categories the panel and reports use, by stage key.
+const PAYOUT_CATEGORIES = [
+  { key: "PAID_OUT", label: "Paid out to University account", note: "SBI has processed the payout to the University's account." },
+  { key: "AWAITING_PAYOUT", label: "Settled, awaiting payout", note: "SBI has settled the amount but not yet paid it out." },
+  { key: "IN_PROCESS", label: "In process", note: "Successful; SBI's settlement is not complete (success, in clearing, sighted or on hold)." },
+];
+/** Payout category of a stage key (null for an order that is not SUCCESS). */
+function payoutCategory(stageKey) {
+  if (!stageKey) return null;
+  return stageKey === "PAID_OUT" ? "PAID_OUT" : stageKey === "SETTLED" ? "AWAITING_PAYOUT" : "IN_PROCESS";
+}
 
 const norm = v => String(v ?? "").trim();
 
@@ -62,4 +76,5 @@ function clearanceOf(status, description) {
   return { key: "OTHER", label: text, tone: "muted", done: false, note: "A stage SBI has not described to us yet.", description: text };
 }
 
-module.exports = { STATUS_MAP, SUCCESS_STAGES, STAGE_BY_KEY, SETTLED_DESCRIPTIONS, mapBankStatus, isKnownStatus, clearanceOf };
+module.exports = { STATUS_MAP, SUCCESS_STAGES, STAGE_BY_KEY, SETTLED_DESCRIPTIONS, PAID_OUT_DESCRIPTIONS, PAYOUT_CATEGORIES, payoutCategory,
+  mapBankStatus, isKnownStatus, clearanceOf };

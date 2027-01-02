@@ -4,6 +4,16 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Payout status: paid out, settled awaiting payout, in process (2 Jan 2027)
+- Paid orders are followed with SBI until "Transaction Paid Out". They used to stop at "Transaction Settled", so
+  21 orders SBI had already paid out (Rs 35,150) still showed as settled.
+- The admin panel shows paid payments in three categories: paid out to the University account, settled and
+  awaiting payout, and in process. Overview (last 30 days), Payments (for the filters) and Reports; the payment
+  page names the category. New clearance filter "Paid, not paid out yet". The CSV gains a "Payout" column.
+- "Ask SBI for payout status" (admins, Payments page): re-checks up to 40 paid orders of the last 30 days that
+  are not paid out yet, and says how many are now paid out. One run at a time, at most every 2 minutes; logged.
+- Partner `settlement` gains `paid_out` and `category` (additive); status calls re-ask SBI until paid out.
+
 ### Admin panel and CSV: no expired orders; reference numbers as text (2 Jan 2027)
 - EXPIRED orders (the student never reached or submitted SBI's page, so no transaction took place) are left out
   of the payments list and its totals, the CSV, the Overview and the Reports. Status=EXPIRED is refused as a

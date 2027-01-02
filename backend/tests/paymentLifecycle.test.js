@@ -178,7 +178,7 @@ describe("sweep", () => {
     expect(sym(q.where.createdAt).map(s => q.where.createdAt[s].getTime())).toEqual([NOW - 10 * 86400000]);
     expect(sym(q.where.updatedAt).map(s => q.where.updatedAt[s].getTime())).toEqual([NOW - 2 * 3600000]);
     const sql = sym(q.where).map(s => q.where[s])[0][0].val;
-    expect(sql).toMatch(/NOT IN \('Transaction Settled', 'Transaction Paid Out'\)/);
+    expect(sql).toMatch(/NOT IN \('Transaction Paid Out'\)$/); // "Transaction Settled" is followed until paid out
     expect(Payment.update).not.toHaveBeenCalled();
   });
 

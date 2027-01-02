@@ -31,6 +31,7 @@ router.get("/overview", admin.overview);
 router.get("/payments", admin.payments);
 router.get("/payments.csv", canExport, admin.reportCsv);
 router.get("/payments/:merchantTxnId", admin.payment);
+router.post("/payments/payout-check", canChange, admin.payoutCheck); // before /:merchantTxnId routes
 router.post("/payments/:merchantTxnId/verify", canChange, admin.verifyPayment);
 router.get("/reports", admin.reports);
 router.get("/reports.csv", canChange, admin.reportCsv);

@@ -1,7 +1,7 @@
 // Admin panel API (/api/admin). Every route except /login requires a session (middleware/adminAuth.js);
 // changes require the "admin" role. Personal data is minimised: lists show masked email and mobile.
 const { Op, QueryTypes, literal } = require("sequelize");
-const { clearanceOf, SUCCESS_STAGES, STAGE_BY_KEY, SETTLED_DESCRIPTIONS } = require("../utils/sbiStatus");
+const { clearanceOf, SUCCESS_STAGES, STAGE_BY_KEY, SETTLED_DESCRIPTIONS, PAID_OUT_DESCRIPTIONS, PAYOUT_CATEGORIES } = require("../utils/sbiStatus");
 const { z } = require("zod");
 const db = require("../models");
 const logger = require("../utils/logger");
@@ -55,9 +55,18 @@ const bankStage = raw => { try { return JSON.parse(raw || "null")?.statusDescrip
 const STAGE_SQL = "CASE WHEN JSON_VALID(gateway_response) THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(gateway_response, '$.statusDescription')), '') ELSE '' END";
 const quoteFixed = d => `'${String(d).replace(/[^A-Za-z ]/g, "")}'`; // our own fixed descriptions only
 const SETTLED_SQL = SETTLED_DESCRIPTIONS.map(quoteFixed).join(", ");
+const PAID_OUT_SQL = PAID_OUT_DESCRIPTIONS.map(quoteFixed).join(", ");
+// Payout category of a paid order, in SQL: PAID_OUT, AWAITING_PAYOUT (Transaction Settled) or IN_PROCESS.
+const CATEGORY_SQL = `CASE WHEN (${STAGE_SQL}) IN (${PAID_OUT_SQL}) THEN 'PAID_OUT' WHEN (${STAGE_SQL}) = ${quoteFixed(STAGE_BY_KEY.get("SETTLED").description)} THEN 'AWAITING_PAYOUT' ELSE 'IN_PROCESS' END`;
+/** { PAID_OUT: {count, amount}, AWAITING_PAYOUT: ..., IN_PROCESS: ... } from rows of { category, n, amount }. */
+const payoutTotals = rows => Object.fromEntries(PAYOUT_CATEGORIES.map(c => {
+  const r = (Array.isArray(rows) ? rows : []).find(x => x.category === c.key);
+  return [c.key, { count: Number(r?.n || 0), amount: Number(r?.amount || 0) }];
+}));
 // Filter by clearance stage: a stage key, or UNSETTLED (paid, not settled yet).
 function stageWhere(stage) {
   if (stage === "UNSETTLED") return literal(`(${STAGE_SQL}) NOT IN (${SETTLED_SQL})`);
+  if (stage === "NOT_PAID_OUT") return literal(`(${STAGE_SQL}) NOT IN (${PAID_OUT_SQL})`);
   const s = STAGE_BY_KEY.get(stage);
   return s ? literal(`(${STAGE_SQL}) = ${quoteFixed(s.description)}`) : null;
 }
@@ -172,8 +181,11 @@ exports.overview = wrap(async (req, res) => {
   // Paid in the last 30 days but not settled by SBI yet (in clearing, sighted, on hold).
   const [unsettled] = (await db.sequelize.query(`SELECT COUNT(*) n, COALESCE(SUM(amount), 0) amount, SUM((${STAGE_SQL}) = 'Transaction Hold') hold
     FROM payments WHERE status = 'SUCCESS' AND is_test = 0 AND createdAt >= ? AND (${STAGE_SQL}) NOT IN (${SETTLED_SQL})`, { replacements: [since(24 * 30)], type: QueryTypes.SELECT })) || [];
+  const payout30 = await db.sequelize.query(`SELECT ${CATEGORY_SQL} category, COUNT(*) n, COALESCE(SUM(amount), 0) amount
+    FROM payments WHERE status = 'SUCCESS' AND is_test = 0 AND createdAt >= ? GROUP BY category`, { replacements: [since(24 * 30)], type: QueryTypes.SELECT });
   res.json({
     payments: { day, week, month, open, stalePending },
+    payout: payoutTotals(payout30), // last 30 days, paid orders
     tests: { orders: Number(tests[0]?.orders || 0), paid: Number(tests[0]?.paid || 0), amount: Number(tests[0]?.amount || 0) },
     clearance: { unsettled: Number(unsettled?.n || 0), amount: Number(unsettled?.amount || 0), hold: Number(unsettled?.hold || 0) },
     recent,
@@ -201,7 +213,7 @@ const SORTS = {
 const money = z.coerce.number().min(0).max(10000000);
 const listQuery = z.object({
   status: z.enum(LISTED_STATUSES).optional(),
-  stage: z.enum(["UNSETTLED", ...SUCCESS_STAGES.map(s => s.key)]).optional(),
+  stage: z.enum(["UNSETTLED", "NOT_PAID_OUT", ...SUCCESS_STAGES.map(s => s.key)]).optional(),
   category: z.string().regex(/^[A-Z_]{2,40}$/).optional(),
   partner: z.string().regex(/^([A-Z0-9]{2,32}|NONE)$/).optional(),
   mode: z.string().regex(/^([A-Z_]{1,20}|NONE)$/).optional(),
@@ -274,10 +286,14 @@ exports.payments = wrap(async (req, res) => {
     // How many orders of the other kind (test vs live) the same filter hides, so the list can say so.
     f.options.test === "all" ? 0 : Payment.count({ where: { ...where, is_test: f.options.test !== "test" } }),
   ]);
+  // Paid orders the filter matches, by payout category (paid out / settled, awaiting payout / in process).
+  const onlyUnpaid = f.options.status && f.options.status !== "SUCCESS"; // e.g. a FAILED list has no payouts
+  const payoutRows = onlyUnpaid ? [] : await Payment.findAll({ where: { ...where, status: "SUCCESS" }, raw: true, group: [literal("category")],
+    attributes: [[literal(CATEGORY_SQL), "category"], [db.sequelize.fn("COUNT", "*"), "n"], [db.sequelize.fn("SUM", db.sequelize.col("amount")), "amount"]] });
   const list = v => (Array.isArray(v) ? v : []);
   const certs = await certificateTypes(list(rows));
   const summary = Object.fromEntries(list(byStatus).map(x => [x.status, { count: Number(x.n), amount: Number(x.amount || 0) }]));
-  res.json({ total: count, page, size, sort, test: f.options.test, hidden: Number(otherKind || 0), from: r.from, to: r.to, summary,
+  res.json({ total: count, page, size, sort, test: f.options.test, hidden: Number(otherKind || 0), from: r.from, to: r.to, summary, payout: payoutTotals(payoutRows),
     choices: { categories: list(categories).map(x => x.c).filter(Boolean).sort(), modes: list(modes).map(x => x.m).filter(Boolean).sort() },
     rows: rows.map(({ gateway_response, transaction_id, ...p }) => {
       const desc = bankStage(gateway_response);
@@ -317,6 +333,42 @@ function recheckPlan() {
   return { hours: clearanceHours, days: clearanceDays };
 }
 
+// "Ask SBI now": re-check paid orders of the last 30 days that SBI has not paid out yet, oldest check first,
+// a batch at a time with a pause between calls, and say what moved. One run at a time, at most every 2 minutes.
+const PAYOUT_CHECK = { batch: 40, pauseMs: 500, spacingMs: 120000 };
+let payoutCheckRunning = false, payoutCheckLast = 0;
+exports.payoutCheck = wrap(async (req, res) => {
+  if (payoutCheckRunning) return res.status(409).json({ error: "A check is already running.", code: "BUSY" });
+  const wait = payoutCheckLast + PAYOUT_CHECK.spacingMs - Date.now();
+  if (wait > 0) return res.status(429).json({ error: `Asked SBI a moment ago. Try again in ${Math.ceil(wait / 1000)} s.`, code: "TOO_SOON" });
+  payoutCheckRunning = true;
+  try {
+    const where = { status: "SUCCESS", createdAt: { [Op.gte]: new Date(Date.now() - 30 * 86400000) }, [Op.and]: [literal(`(${STAGE_SQL}) NOT IN (${PAID_OUT_SQL})`)] };
+    if (req.admin.payment_scope) where.payment_category = req.admin.payment_scope;
+    const [due, total] = await Promise.all([
+      Payment.findAll({ where, attributes: ["merchantTxnId", "amount", "gateway_response"], order: [["updatedAt", "ASC"]], limit: PAYOUT_CHECK.batch, raw: true }),
+      Payment.count({ where }),
+    ]);
+    const categoryOf = gr => settlementOf({ status: "SUCCESS", gateway_response: gr })?.category || "IN_PROCESS";
+    const moved = {}, result = { checked: 0, failed: 0, nowPaidOut: 0, nowPaidOutAmount: 0 };
+    for (const order of due) {
+      if (result.checked) await new Promise(r => setTimeout(r, PAYOUT_CHECK.pauseMs));
+      result.checked++;
+      const before = categoryOf(order.gateway_response);
+      try {
+        await paymentService.verifyTransactionWithBank(order.merchantTxnId);
+        const now = await Payment.findOne({ where: { merchantTxnId: order.merchantTxnId }, attributes: ["gateway_response"], raw: true });
+        const after = categoryOf(now?.gateway_response);
+        if (after !== before) moved[`${before}->${after}`] = (moved[`${before}->${after}`] || 0) + 1;
+        if (after === "PAID_OUT" && before !== "PAID_OUT") { result.nowPaidOut++; result.nowPaidOutAmount += Number(order.amount); }
+      } catch { result.failed++; }
+    }
+    payoutCheckLast = Date.now();
+    await audit(req, req.admin.username, "payment.payout_check", `checked ${result.checked} of ${total}, now paid out ${result.nowPaidOut}, failed ${result.failed}`);
+    res.json({ ...result, moved, remaining: Math.max(0, total - result.checked) });
+  } finally { payoutCheckRunning = false; }
+});
+
 exports.verifyPayment = wrap(async (req, res) => {
   const id = req.params.merchantTxnId;
   if (!/^JNTUGV[a-z0-9]{1,64}$/i.test(id)) return res.status(404).json({ error: "Order not found.", code: "ORDER_NOT_FOUND" });
@@ -355,7 +407,13 @@ exports.reports = wrap(async (req, res) => {
   ]);
   const num = rows => rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) && k !== "day" ? Number(v) : v])));
   res.json({ from: r.from, to: r.to, byDay: num(byDay), byCategory: num(byCategory), byPartner: num(byPartner), byStatus: num(byStatus), byMode: num(byMode), tests: num(tests),
-    byStage: num(byStage).map(r => ({ ...r, clearance: clearanceOf("SUCCESS", r.stage) })) });
+    byStage: num(byStage).map(r => ({ ...r, clearance: clearanceOf("SUCCESS", r.stage) })),
+    byPayout: payoutTotals(Object.values(num(byStage).reduce((acc, r) => {
+      const key = ({ PAID_OUT: "PAID_OUT", SETTLED: "AWAITING_PAYOUT" })[clearanceOf("SUCCESS", r.stage)?.key] || "IN_PROCESS";
+      acc[key] = acc[key] || { category: key, n: 0, amount: 0 };
+      acc[key].n += Number(r.orders || 0); acc[key].amount += Number(r.amount || 0);
+      return acc;
+    }, {}))) });
 });
 
 // CSV for Finance reconciliation, with the same filters as the payments list. No email or mobile numbers.
@@ -377,7 +435,8 @@ exports.reportCsv = wrap(async (req, res) => {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const head = ["Date (IST)", "Order no.", "ATRN", "Status", "SBI stage", "Amount", "Pay mode", "Category", "Type", "Course", "Partner", "Partner ref", "Roll / application no.", "Name", "Remarks",
-    "Test payment", "Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled"];
+    "Test payment", "Transaction charge", "GST on charge", "Charges paid by", "Total paid", "Settled", "Payout"];
+  const PAYOUT_NAMES = Object.fromEntries(PAYOUT_CATEGORIES.map(c => [c.key, c.label]));
   const line = ({ gateway_response, is_test, transaction_id, ...p }) => {
     const code = certs.get(transaction_id);
     if (code) p.payment_type = `${certificateName(code)} (${code})`; // the "Type" column: the certificate, not "CERTIFICATE"
@@ -387,7 +446,7 @@ exports.reportCsv = wrap(async (req, res) => {
     const paid = p.status === "SUCCESS";
     const c = paid ? paymentCharges({ ...p, gateway_response }) : null;
     const settled = settlementOf({ ...p, gateway_response });
-    return [...v, c ? c.transaction_charge : "", c ? c.gst_on_charge : "", c?.charges_paid_by || "", c ? c.total_paid : "", settled ? (settled.settled ? "Yes" : "No") : ""];
+    return [...v, c ? c.transaction_charge : "", c ? c.gst_on_charge : "", c?.charges_paid_by || "", c ? c.total_paid : "", settled ? (settled.settled ? "Yes" : "No") : "", settled ? PAYOUT_NAMES[settled.category] || "" : ""];
   };
   const csv = [head.map(h => cell(h)), ...rows.map(line).map(r => r.map((v, i) => cell(v, i, true)))].map(r => r.join(",")).join("\r\n");
   const filters = ["test", "status", "stage", "category", "cert", "partner", "mode", "min", "max", "q", "by"].filter(k => req.query[k]).map(k => `${k}=${String(req.query[k]).slice(0, 40)}`).join(" ");
