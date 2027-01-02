@@ -6,7 +6,8 @@ import { BarChart } from "./BarChart";
 import { BucketDetail, bucketText, routeName, reason } from "./trafficDetail";
 import { DEGREE_DOCUMENTS } from "../config/catalog";
 
-const STATUSES = ["SUCCESS", "PENDING", "INITIATED", "FAILED", "CANCELLED", "EXPIRED", "REFUNDED"];
+// EXPIRED orders (never reached SBI) are not listed; see LISTED_STATUSES in adminController.js.
+const STATUSES = ["SUCCESS", "PENDING", "INITIATED", "FAILED", "CANCELLED", "REFUNDED"];
 const STATUS_TONE = { SUCCESS: "good", PENDING: "warn", INITIATED: "info", FAILED: "bad", CANCELLED: "muted", EXPIRED: "muted", REFUNDED: "info" };
 const label = s => String(s || "—").replaceAll("_", " ").toLowerCase().replace(/^\w/, c => c.toUpperCase());
 
@@ -44,7 +45,7 @@ export function Overview() {
   if (!d) return <><PageHead title="Overview" /><Loading state={state} /></>;
   const p = d.payments, m = d.portal.maintenance;
   const paid = period => p[period].SUCCESS || { count: 0, amount: 0 };
-  const unpaid = period => ["FAILED", "CANCELLED", "EXPIRED"].reduce((a, s) => a + (p[period][s]?.count || 0), 0);
+  const unpaid = period => ["FAILED", "CANCELLED"].reduce((a, s) => a + (p[period][s]?.count || 0), 0);
   const missRate = d.traffic.hits ? Math.round((d.traffic.misses / d.traffic.hits) * 100) : 0;
   return (
     <>
@@ -103,7 +104,7 @@ function StatusGuide() {
           <ul className="adm-stages">{STAGES.map(([key, name, tone, note]) => <li key={key}><span className={`adm-pill ${tone}`}>{name}</span> {note}</li>)}</ul></dd>
         <dt><Status value="PENDING" /></dt><dd>Awaiting SBI's final result, for example a NEFT/RTGS transfer SBI has booked ("Transaction Booked") but not yet received. The portal re-checks with SBI automatically; the student should not pay again.</dd>
         <dt><Status value="INITIATED" /></dt><dd>Started. The student opened the SBI page but has not finished; closed automatically if never paid.</dd>
-        <dt><Status value="FAILED" /> <Status value="CANCELLED" /> <Status value="EXPIRED" /></dt><dd>Not paid. The student may pay again.</dd>
+        <dt><Status value="FAILED" /> <Status value="CANCELLED" /></dt><dd>Not paid. The student may pay again. Orders that never reached SBI (expired) are not listed.</dd>
       </dl>
     </section>
   );
@@ -246,7 +247,7 @@ export function Payments({ user }) {
           <button type="button" className={`adm-sum${!filters.status ? " on" : ""}`} onClick={() => set({ status: "" })}><span>All matching</span><strong>{num(d.total)}</strong><small>{d.from} to {d.to}</small></button>
           <button type="button" className={`adm-sum good${filters.status === "SUCCESS" ? " on" : ""}`} onClick={() => set({ status: "SUCCESS" })}><span>Paid</span><strong>{inr(sum.SUCCESS?.amount)}</strong><small>{num(count("SUCCESS"))} payments</small></button>
           <button type="button" className={`adm-sum warn${["PENDING", "INITIATED"].includes(filters.status) ? " on" : ""}`} onClick={() => set({ status: "PENDING" })}><span>Open</span><strong>{num(count("PENDING", "INITIATED"))}</strong><small>{num(count("PENDING"))} pending at SBI</small></button>
-          <button type="button" className={`adm-sum muted${["FAILED", "CANCELLED", "EXPIRED"].includes(filters.status) ? " on" : ""}`} onClick={() => set({ status: "FAILED" })}><span>Not completed</span><strong>{num(count("FAILED", "CANCELLED", "EXPIRED"))}</strong><small>failed, cancelled, expired</small></button>
+          <button type="button" className={`adm-sum muted${["FAILED", "CANCELLED"].includes(filters.status) ? " on" : ""}`} onClick={() => set({ status: "FAILED" })}><span>Not completed</span><strong>{num(count("FAILED", "CANCELLED"))}</strong><small>failed or cancelled</small></button>
           {count("REFUNDED") > 0 && <button type="button" className={`adm-sum info${filters.status === "REFUNDED" ? " on" : ""}`} onClick={() => set({ status: "REFUNDED" })}><span>Refunded</span><strong>{inr(sum.REFUNDED?.amount)}</strong><small>{num(count("REFUNDED"))} payments</small></button>}
         </div>
       )}
@@ -408,7 +409,7 @@ export function Reports({ user }) {
         <>
           <div className="adm-tiles">
             <Tile label="Collected" value={inr(totals.SUCCESS?.amount)} note={`${num(totals.SUCCESS?.orders)} paid orders`} />
-            <Tile label="Not completed" value={num(["FAILED", "CANCELLED", "EXPIRED"].reduce((a, s) => a + (totals[s]?.orders || 0), 0))} note="failed, cancelled or expired" />
+            <Tile label="Not completed" value={num(["FAILED", "CANCELLED"].reduce((a, s) => a + (totals[s]?.orders || 0), 0))} note="failed or cancelled" />
             <Tile label="Still open" value={num((totals.INITIATED?.orders || 0) + (totals.PENDING?.orders || 0))} note="started or pending at SBI" />
             <Tile label="Refunded" value={inr(totals.REFUNDED?.amount)} note={`${num(totals.REFUNDED?.orders)} orders`} />
           </div>

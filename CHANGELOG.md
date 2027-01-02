@@ -4,6 +4,14 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Admin panel and CSV: no expired orders; reference numbers as text (2 Jan 2027)
+- EXPIRED orders (the student never reached or submitted SBI's page, so no transaction took place) are left out
+  of the payments list and its totals, the CSV, the Overview and the Reports. Status=EXPIRED is refused as a
+  filter. The order's own page still opens from its link. Nothing is deleted.
+- CSV: the ATRN, and any other cell of only digits that is 11 or more long or starts with 0 (roll or
+  application numbers, partner references), is written as text (`="..."`), so Excel shows every digit
+  instead of 1.78748E+12 and keeps leading zeros. Amounts stay numbers.
+
 ### Clearance stage kept current; re-check and deploy fixes (2 Jan 2027)
 - Paid orders that SBI has not settled are re-checked every 2 hours (was 24), so the admin panel, the reports
   and the CSV show SBI's real stage (In Clearing, Sighted, Settled, Paid Out) within hours. Set with

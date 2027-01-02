@@ -767,3 +767,62 @@ describe("re-check with SBI (2 Jan 2027)", () => {
     expect(res.body.recheck).toEqual({ hours: 2, days: 10 });
   });
 });
+
+describe("expired orders left out; reference numbers as text in the CSV (2 Jan 2027)", () => {
+  const { Op } = require("sequelize");
+
+  test("the payments list and its totals leave out EXPIRED; asking for EXPIRED is refused", async () => {
+    user.role = "viewer";
+    const cookie = cookieOf(await login());
+    db.Payment.findAndCountAll.mockResolvedValue({ rows: [], count: 0 });
+    db.Payment.findAll.mockResolvedValue([]);
+    expect((await request(app).get("/api/admin/payments").set("Cookie", cookie)).status).toBe(200);
+    expect(db.Payment.findAndCountAll.mock.calls.at(-1)[0].where.status).toEqual({ [Op.ne]: "EXPIRED" });
+    expect(db.Payment.findAll.mock.calls[0][0].where.status).toEqual({ [Op.ne]: "EXPIRED" }); // totals by status
+    expect((await request(app).get("/api/admin/payments?status=FAILED").set("Cookie", cookie)).status).toBe(200);
+    expect(db.Payment.findAndCountAll.mock.calls.at(-1)[0].where.status).toBe("FAILED");
+    expect((await request(app).get("/api/admin/payments?status=EXPIRED").set("Cookie", cookie)).status).toBe(400);
+  });
+
+  test("the CSV leaves out EXPIRED, and keeps the ATRN and long numbers as text", async () => {
+    const cookie = cookieOf(await login());
+    db.Payment.findAll.mockResolvedValue([{ createdAt: new Date("2027-01-02T09:10:00Z"), merchantTxnId: "JNTUGVc78e1", bankTxnId: "1787476860933", status: "SUCCESS", amount: "3150.00",
+      payment_mode: "DC", payment_category: "ADMISSION", payment_type: "ADMISSION", course: null, partner_id: null, partner_ref: "000123",
+      student_roll: "202612345678", student_name: "N", remarks: "=HYPERLINK(1)", is_test: 0, gateway_response: JSON.stringify({ statusDescription: "Payment In Clearing" }), transaction_id: 1 },
+    { createdAt: new Date("2027-01-02T09:10:00Z"), merchantTxnId: "JNTUGVc78e2", bankTxnId: "12345", status: "FAILED", amount: "100.00",
+      payment_mode: null, payment_category: "ADMISSION", payment_type: "ADMISSION", course: null, partner_id: null, partner_ref: "R1",
+      student_roll: "21X", student_name: "M", remarks: null, is_test: 0, gateway_response: null, transaction_id: 2 }]);
+    const res = await request(app).get("/api/admin/payments.csv").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    expect(db.Payment.findAll.mock.calls.at(-1)[0].where.status).toEqual({ [Op.ne]: "EXPIRED" });
+    const [head, one, two] = res.text.replace(/^\uFEFF/, "").split("\r\n");
+    const cols = head.split(",");
+    expect(cols[2]).toBe("ATRN"); // the header itself is not wrapped
+    const at = name => cols.indexOf(name);
+    const cellsOf = line => line.match(/("([^"]|"")*"|[^,]*)(,|$)/g).map(c => c.replace(/,$/, ""));
+    const a = cellsOf(one), b = cellsOf(two);
+    expect(a[at("ATRN")]).toBe('"=""1787476860933"""');
+    expect(a[at("Roll / application no.")]).toBe('"=""202612345678"""'); // 12 digits
+    expect(a[at("Partner ref")]).toBe('"=""000123"""'); // leading zero kept
+    expect(a[at("Amount")]).toBe("3150.00"); // amounts stay numbers
+    expect(a[at("Remarks")]).toBe("'=HYPERLINK(1)"); // formulas still neutralised
+    expect(b[at("ATRN")]).toBe('"=""12345"""'); // the ATRN is text even when short
+    expect(b[at("Roll / application no.")]).toBe("21X");
+  });
+
+  test("overview and reports count no EXPIRED orders", async () => {
+    user.role = "viewer";
+    const cookie = cookieOf(await login());
+    db.Payment.findAll.mockResolvedValue([]);
+    db.Payment.count.mockResolvedValue(0);
+    db.sequelize.query.mockResolvedValue([{}]);
+    await request(app).get("/api/admin/overview").set("Cookie", cookie);
+    for (const [arg] of db.Payment.findAll.mock.calls) expect(arg.where.status).toEqual({ [Op.ne]: "EXPIRED" });
+    db.sequelize.query.mockClear();
+    db.sequelize.query.mockResolvedValue([]);
+    await request(app).get("/api/admin/reports").set("Cookie", cookie);
+    const sqls = db.sequelize.query.mock.calls.map(c => c[0]).filter(s => !/status\s*=\s*'SUCCESS' AND/.test(s));
+    expect(sqls.length).toBeGreaterThan(3);
+    for (const s of sqls) expect(s).toMatch(/status <> 'EXPIRED'/);
+  });
+});
