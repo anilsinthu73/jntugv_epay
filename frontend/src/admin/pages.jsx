@@ -4,6 +4,7 @@ import { adminApi, errorText } from "./adminApi";
 import { useAdminData, inr, num, when, istDate } from "./useAdminData";
 import { BarChart } from "./BarChart";
 import { BucketDetail, bucketText, routeName, reason } from "./trafficDetail";
+import { DEGREE_DOCUMENTS } from "../config/catalog";
 
 const STATUSES = ["SUCCESS", "PENDING", "INITIATED", "FAILED", "CANCELLED", "EXPIRED", "REFUNDED"];
 const STATUS_TONE = { SUCCESS: "good", PENDING: "warn", INITIATED: "info", FAILED: "bad", CANCELLED: "muted", EXPIRED: "muted", REFUNDED: "info" };
@@ -111,7 +112,10 @@ function StatusGuide() {
 const SOURCES = [["NONE", "This portal's forms"], ["EXAMS", "EXAMS"], ["SPLSUPPLE", "SPLSUPPLE"], ["CPDFCI", "CPDFCI"]];
 const MODES = { UPI: "UPI", NB: "Net banking", DC: "Debit card", CC: "Credit card", NONE: "Not paid yet" };
 const SORT_NAMES = [["newest", "Newest first"], ["oldest", "Oldest first"], ["amount_desc", "Highest amount"], ["amount_asc", "Lowest amount"]];
-const FILTER_KEYS = ["status", "stage", "category", "partner", "mode", "min", "max", "q"];
+const FILTER_KEYS = ["status", "stage", "category", "cert", "partner", "mode", "min", "max", "q"];
+// The 23 certificate types partners may send, by name, for the Certificate type filter.
+const CERT_TYPES = Object.entries(DEGREE_DOCUMENTS).map(([code, d]) => [code, d.name]).sort((a, b) => a[1].localeCompare(b[1]));
+const SEARCH_BY = [["all", "Anything"], ["roll", "Roll / application no."], ["name", "Student name"]];
 
 // Date presets in India time: [label, from, to].
 function presets() {
@@ -142,10 +146,10 @@ export function Payments({ user }) {
   const scope = user?.payment_scope;
   const [params, setParams] = useSearchParams();
   const get = k => params.get(k) || "";
-  const filters = { from: get("from") || istDate(-29), to: get("to") || istDate(0), status: get("status"), stage: get("stage"), category: get("category"),
-    partner: get("partner"), mode: get("mode"), min: get("min"), max: get("max"), q: get("q"), sort: get("sort") || "newest", size: get("size") || "25", page: get("page") || "1",
+  const filters = { from: get("from") || istDate(-29), to: get("to") || istDate(0), status: get("status"), stage: get("stage"), category: get("category"), cert: get("cert"),
+    partner: get("partner"), mode: get("mode"), min: get("min"), max: get("max"), q: get("q"), by: get("by") || "all", sort: get("sort") || "newest", size: get("size") || "25", page: get("page") || "1",
     test: get("test") || "live" };
-  const query = Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && !(k === "sort" && v === "newest") && !(k === "size" && v === "25") && !(k === "test" && v === "live")));
+  const query = Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && !(k === "sort" && v === "newest") && !(k === "size" && v === "25") && !(k === "test" && v === "live") && !(k === "by" && (v === "all" || !filters.q))));
   const state = useAdminData(() => adminApi.payments(query), [params.toString()]);
   const [form, setForm] = useState({ q: filters.q, min: filters.min, max: filters.max });
   const [more, setMore] = useState(Boolean(filters.min || filters.max || filters.sort !== "newest" || filters.mode));
@@ -161,8 +165,8 @@ export function Payments({ user }) {
   const active = FILTER_KEYS.filter(k => filters[k]);
   const chipText = k => ({
     status: `Status: ${label(filters.status)}`, stage: `Clearance: ${filters.stage === "UNSETTLED" ? "not settled yet" : STAGES.find(x => x[0] === filters.stage)?.[1] || filters.stage}`,
-    category: `Category: ${label(filters.category)}`, partner: `Source: ${SOURCES.find(x => x[0] === filters.partner)?.[1] || filters.partner}`,
-    mode: `Pay mode: ${MODES[filters.mode] || filters.mode}`, min: `From ${inr(filters.min)}`, max: `Up to ${inr(filters.max)}`, q: `Search: "${filters.q}"`,
+    category: `Category: ${label(filters.category)}`, cert: `Certificate: ${DEGREE_DOCUMENTS[filters.cert]?.name || filters.cert}`, partner: `Source: ${SOURCES.find(x => x[0] === filters.partner)?.[1] || filters.partner}`,
+    mode: `Pay mode: ${MODES[filters.mode] || filters.mode}`, min: `From ${inr(filters.min)}`, max: `Up to ${inr(filters.max)}`, q: `${{ roll: "Roll / application no.", name: "Name" }[filters.by] || "Search"}: "${filters.q}"`,
   })[k];
   const csv = extra => adminApi.paymentsCsvUrl(Object.fromEntries(Object.entries({ ...query, ...extra }).filter(([k, v]) => v && !["page", "size"].includes(k))));
   const canCsv = scope || user?.role === "admin";
@@ -196,10 +200,16 @@ export function Payments({ user }) {
         <div className="adm-filter-row">
           <label>Status<select value={filters.status} onChange={e => set({ status: e.target.value })}><option value="">All</option>{STATUSES.map(x => <option key={x} value={x}>{label(x)}</option>)}</select></label>
           <label>Clearance (SBI)<select value={filters.stage} onChange={e => set({ stage: e.target.value })}><option value="">All</option><option value="UNSETTLED">Paid, not settled yet</option>{STAGES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
-          {!scope && <label>Category<select value={filters.category} onChange={e => set({ category: e.target.value })}><option value="">All</option>{[...new Set([...choices.categories, filters.category].filter(Boolean))].map(c => <option key={c} value={c}>{label(c)}</option>)}</select></label>}
+          {!scope && <label>Category<select value={filters.category} onChange={e => set({ category: e.target.value, ...(e.target.value !== "CERTIFICATE" ? { cert: "" } : {}) })}><option value="">All</option>{[...new Set([...choices.categories, filters.category].filter(Boolean))].map(c => <option key={c} value={c}>{label(c)}</option>)}</select></label>}
+          {(!scope || scope === "CERTIFICATE") && (!filters.category || filters.category === "CERTIFICATE") && (
+            <label>Certificate type<select value={filters.cert} onChange={e => set({ cert: e.target.value, ...(e.target.value && !scope ? { category: "CERTIFICATE" } : {}) })}>
+              <option value="">All</option>{CERT_TYPES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
+          )}
           {!scope && <label>Source<select value={filters.partner} onChange={e => set({ partner: e.target.value })}><option value="">All</option>{SOURCES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>}
           <form className="adm-search" onSubmit={e => { e.preventDefault(); set({ q: form.q.trim() }); }}>
-            <label>Search<input type="search" value={form.q} onChange={e => setForm(f => ({ ...f, q: e.target.value }))} placeholder="Order no., ATRN, roll / application no., name" /></label>
+            <label>Search by<select value={filters.by} onChange={e => set({ by: e.target.value === "all" ? "" : e.target.value, q: form.q.trim() })}>{SEARCH_BY.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+            <label>Search<input type="search" value={form.q} onChange={e => setForm(f => ({ ...f, q: e.target.value }))}
+              placeholder={{ roll: "Roll or application no., e.g. 22VV5A1273", name: "Student name, or part of it" }[filters.by] || "Order no., ATRN, roll / application no., name"} /></label>
             <button type="submit" className="adm-btn">Search</button>
           </form>
         </div>

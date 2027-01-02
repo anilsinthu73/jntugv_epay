@@ -203,6 +203,10 @@ const listQuery = z.object({
   min: money.optional(),
   max: money.optional(),
   q: z.string().trim().max(64).optional(),
+  // Where q is looked for: everywhere (order no., ATRN, roll, partner ref, name), the roll / application no. only, or the name only.
+  by: z.enum(["all", "roll", "name"]).default("all"),
+  // Certificate type (PC, MOI, ...): certificate orders of that type only.
+  cert: z.string().refine(v => Object.hasOwn(CERTIFICATE_TYPES, v)).optional(),
   sort: z.enum(Object.keys(SORTS)).default("newest"),
   page: z.coerce.number().int().min(1).max(10000).default(1),
   size: z.coerce.number().int().min(10).max(100).default(25),
@@ -216,7 +220,7 @@ function paymentFilter(query, admin) {
   if (!parsed.success) return { error: "Invalid filter." };
   const r = range(query);
   if (!r) return { error: "Invalid date range (at most 400 days)." };
-  const { status, stage, category, partner, mode, min, max, q, test } = parsed.data;
+  const { status, stage, category, partner, mode, min, max, q, by, cert, test } = parsed.data;
   if (min !== undefined && max !== undefined && min > max) return { error: "The lowest amount is above the highest." };
   const where = { createdAt: { [Op.between]: [r.start, r.end] } };
   const and = [];
@@ -228,11 +232,19 @@ function paymentFilter(query, admin) {
   if (min !== undefined || max !== undefined) {
     where.amount = { ...(min !== undefined ? { [Op.gte]: min } : {}), ...(max !== undefined ? { [Op.lte]: max } : {}) };
   }
+  if (cert) {
+    if (category && category !== "CERTIFICATE") return { error: "A certificate type goes with the Certificate category." };
+    where.payment_category = "CERTIFICATE";
+    // cert is one of the known codes (checked above), so it is safe to escape into the subquery.
+    and.push({ transaction_id: { [Op.in]: literal(`(SELECT paymentId FROM certificate_fee_details WHERE certificate_type = ${db.sequelize.escape(cert)})`) } });
+  }
   if (admin.payment_scope) where.payment_category = admin.payment_scope; // team accounts: own category only
   if (stage) { where.status = "SUCCESS"; and.push(stageWhere(stage)); } // clearance stages are of paid orders
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
-    and.push({ [Op.or]: [{ merchantTxnId: q }, { bankTxnId: q }, { student_roll: { [Op.like]: like } }, { partner_ref: { [Op.like]: like } }, { student_name: { [Op.like]: like } }] });
+    if (by === "roll") and.push({ student_roll: { [Op.like]: like } });
+    else if (by === "name") and.push({ student_name: { [Op.like]: like } });
+    else and.push({ [Op.or]: [{ merchantTxnId: q }, { bankTxnId: q }, { student_roll: { [Op.like]: like } }, { partner_ref: { [Op.like]: like } }, { student_name: { [Op.like]: like } }] });
   }
   if (and.length) where[Op.and] = and;
   return { where, range: r, options: parsed.data };
@@ -361,7 +373,7 @@ exports.reportCsv = wrap(async (req, res) => {
     return [...v, c ? c.transaction_charge : "", c ? c.gst_on_charge : "", c?.charges_paid_by || "", c ? c.total_paid : "", settled ? (settled.settled ? "Yes" : "No") : ""];
   };
   const csv = [head, ...rows.map(line)].map(line => line.map(cell).join(",")).join("\r\n");
-  const filters = ["test", "status", "stage", "category", "partner", "mode", "min", "max", "q"].filter(k => req.query[k]).map(k => `${k}=${String(req.query[k]).slice(0, 40)}`).join(" ");
+  const filters = ["test", "status", "stage", "category", "cert", "partner", "mode", "min", "max", "q", "by"].filter(k => req.query[k]).map(k => `${k}=${String(req.query[k]).slice(0, 40)}`).join(" ");
   await audit(req, req.admin.username, "report.export", `${r.from}..${r.to} ${rows.length} rows${filters ? ` ${filters}` : ""}`);
   res.set("Content-Type", "text/csv; charset=utf-8");
   const kind = f.options.test === "test" ? "-test" : f.options.test === "all" ? "-with-tests" : "";

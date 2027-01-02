@@ -23,7 +23,7 @@ const mockModel = () => ({ findOne: jest.fn(), findAll: jest.fn(), findByPk: jes
 jest.mock("../src/models", () => ({
   Payment: mockModel(), AdminUser: mockModel(), AdminSession: mockModel(), AdminAudit: mockModel(), PortalSetting: mockModel(),
   MaintenanceWindow: mockModel(), NotificationContact: mockModel(), MailLog: mockModel(), ApiMetric: mockModel(), CertificateFeeDetail: mockModel(),
-  sequelize: { query: jest.fn(), fn: jest.fn(), col: jest.fn(), transaction: jest.fn() }, Sequelize: { Op: require("sequelize").Op },
+  sequelize: { query: jest.fn(), fn: jest.fn(), col: jest.fn(), transaction: jest.fn(), escape: v => `'${String(v).replace(/'/g, "''")}'` }, Sequelize: { Op: require("sequelize").Op },
 }));
 jest.mock("../src/services/paymentService", () => ({ initiate: jest.fn(), getReceipt: jest.fn(), verifyTransactionWithBank: jest.fn() }));
 
@@ -688,5 +688,64 @@ describe("certificate type in the panel (29 Dec 2026)", () => {
     const t = head.split(",").indexOf("Type");
     expect(row.split(",")[t]).toBe("Duplicate Marks Memo (DUPLICATE_MARKS_MEMO)");
     expect(row.split(",")).not.toContain("7");
+  });
+});
+
+describe("search by roll or name, and the certificate type filter (2 Jan 2027)", () => {
+  const { Op } = require("sequelize");
+  const listed = async (qs) => {
+    user.role = "viewer";
+    const cookie = cookieOf(await login());
+    db.Payment.findAndCountAll.mockResolvedValue({ rows: [], count: 0 });
+    db.Payment.findAll.mockResolvedValue([]);
+    const res = await request(app).get(`/api/admin/payments?${qs}`).set("Cookie", cookie);
+    return { res, where: db.Payment.findAndCountAll.mock.calls.at(-1)?.[0].where };
+  };
+
+  test("search by roll looks only at the roll / application no.", async () => {
+    const { res, where } = await listed("q=22VV5A&by=roll");
+    expect(res.status).toBe(200);
+    expect(where[Op.and]).toEqual([{ student_roll: { [Op.like]: "%22VV5A%" } }]);
+  });
+
+  test("search by name looks only at the name, with wildcards escaped", async () => {
+    const { where } = await listed("q=R%25AO_&by=name");
+    expect(where[Op.and]).toEqual([{ student_name: { [Op.like]: "%R\\%AO\\_%" } }]);
+  });
+
+  test("search by anything keeps the old behaviour", async () => {
+    const { where } = await listed("q=22VV5A1273");
+    expect(Object.keys(where[Op.and][0])).toEqual([]); // an Op.or
+    expect(where[Op.and][0][Op.or]).toHaveLength(5);
+  });
+
+  test("a certificate type narrows to certificate orders of that type", async () => {
+    const { res, where } = await listed("cert=OD_Post_Conv");
+    expect(res.status).toBe(200);
+    expect(where.payment_category).toBe("CERTIFICATE");
+    const sub = where[Op.and][0].transaction_id[Op.in];
+    expect(sub.val).toBe("(SELECT paymentId FROM certificate_fee_details WHERE certificate_type = 'OD_Post_Conv')");
+  });
+
+  test.each(["NOPE", "PC' OR '1'='1", "__proto__", "constructor"])("an unknown certificate type %s is refused", async (cert) => {
+    const { res } = await listed(`cert=${encodeURIComponent(cert)}`);
+    expect(res.status).toBe(400);
+  });
+
+  test("a certificate type with another category is refused; an unknown search-by too", async () => {
+    const { res } = await listed("cert=PC&category=ADMISSION");
+    expect(res.status).toBe(400);
+    const cookie = res.req.getHeader("cookie");
+    expect((await request(app).get("/api/admin/payments?q=x&by=email").set("Cookie", cookie)).status).toBe(400);
+  });
+
+  test("the CSV takes the same filters", async () => {
+    const cookie = cookieOf(await login());
+    db.Payment.findAll.mockResolvedValue([]);
+    const res = await request(app).get("/api/admin/payments.csv?cert=PC&q=22VV&by=roll").set("Cookie", cookie);
+    expect(res.status).toBe(200);
+    const where = db.Payment.findAll.mock.calls.at(-1)[0].where;
+    expect(where.payment_category).toBe("CERTIFICATE");
+    expect(where[Op.and]).toHaveLength(2);
   });
 });

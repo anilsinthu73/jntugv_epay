@@ -4,6 +4,13 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Admin payments: search by roll number or name, filter by certificate type
+- A "Search by" choice beside the search box: Anything (as before: order no., ATRN, roll / application no.,
+  partner reference, name), Roll / application no. only, or Student name only. Both match part of the text.
+- A "Certificate type" filter listing the 23 types by name; choosing one shows only certificate orders of that
+  type (from `certificate_fee_details`). The CSV download takes the same filters. An unknown type, or a type
+  with another category, is refused with 400.
+
 ### Certificate type in the admin panel
 - The payments list, the payment page and the payments CSV show each certificate order's type (for example
   "Provisional Certificate (PC)") instead of "Certificate". Partners send `payment_type` as `CERTIFICATE`; the
