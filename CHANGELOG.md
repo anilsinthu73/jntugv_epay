@@ -4,6 +4,16 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Audit fixes: SBI polling, partner keys, health check (2 Jan 2027)
+- Partner status calls ask SBI about an open or unsettled order at most once per order every 30 seconds
+  (`PARTNER_STATUS_BANK_CHECK_SECONDS`). Calls at the same moment share one check; calls in between are answered from
+  the database. Before, every poll went to SBI, so a partner polling often sent SBI as many status queries.
+- Partner and portal keys are kept in memory instead of being read and parsed from disk on every partner request.
+  Each key file is looked at again every 5 seconds (`PARTNER_KEY_RECHECK_MS`), so installing or rotating a key
+  still needs no restart. In a load test this was the main cost per partner call.
+- `GET /api/system/health-full` (opens a database connection) is limited to 30 calls a minute per address.
+  `/api/system/health` is unchanged.
+
 ### Payout status: paid out, settled awaiting payout, in process (2 Jan 2027)
 - Paid orders are followed with SBI until "Transaction Paid Out". They used to stop at "Transaction Settled", so
   21 orders SBI had already paid out (Rs 35,150) still showed as settled.

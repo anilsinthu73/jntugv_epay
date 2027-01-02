@@ -103,9 +103,11 @@ async function signed(method, urlPath, data, opts = {}) {
   return send(method, urlPath, await buildMessage(method, urlPath, data, opts), partner, opts.ip);
 }
 
+const controller = require("../src/controllers/paymentController");
 beforeEach(() => {
   jest.resetAllMocks();
   service.verifyTransactionWithBank.mockResolvedValue(null);
+  controller._bankChecks.clear();
 });
 
 describe("partner initiate", () => {
@@ -319,6 +321,31 @@ describe("partner status", () => {
     expect(res.body).toMatchObject({ status: "SUCCESS", amount: "250.00", atrn: "1", bank_reference: "693266219974", payment_mode: "UPI", partner_ref: "EXM-2026-000123" });
   });
 
+  test("asks SBI about an open order at most once per 30 seconds; polls at the same moment share one check", async () => {
+    const open = { merchantTxnId: ORDER, partner_id: "EXAMS", partner_ref: "R", status: "PENDING", amount: "250.00" };
+    service.getPartnerOrder.mockResolvedValue(open);
+    let finish;
+    service.verifyTransactionWithBank.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const together = [signed("GET", `/api/payment/partner/status/${ORDER}`), signed("GET", `/api/payment/partner/status/${ORDER}`)];
+    await new Promise(resolve => setTimeout(resolve, 50));
+    finish(null);
+    for (const res of await Promise.all(together)) expect(res.body).toMatchObject({ status: "PENDING" });
+    expect(service.verifyTransactionWithBank).toHaveBeenCalledTimes(1);
+    // Within the window: answered from the database, SBI is not asked again.
+    expect((await signed("GET", `/api/payment/partner/status/${ORDER}`)).body).toMatchObject({ status: "PENDING" });
+    expect(service.verifyTransactionWithBank).toHaveBeenCalledTimes(1);
+    // After the window SBI is asked again; a failed check still answers with the stored order.
+    controller._bankChecks.set(ORDER, { at: Date.now() - 31000, running: null });
+    service.verifyTransactionWithBank.mockRejectedValueOnce(Object.assign(new TypeError("fetch failed"), { code: "SBI_UNREACHABLE" }));
+    expect((await signed("GET", `/api/payment/partner/status/${ORDER}`)).body).toMatchObject({ status: "PENDING" });
+    expect(service.verifyTransactionWithBank).toHaveBeenCalledTimes(2);
+    // Another order has its own window.
+    const other = "JNTUGV0123456789abcdef0000000";
+    service.getPartnerOrder.mockResolvedValue({ ...open, merchantTxnId: other });
+    await signed("GET", `/api/payment/partner/status/${other}`);
+    expect(service.verifyTransactionWithBank).toHaveBeenCalledTimes(3);
+  });
+
   test("carries SBI's transaction charge for the partner's receipt", async () => {
     const order = (mode, fee, gst, amount = "1.00") => ({ merchantTxnId: ORDER, partner_id: "EXAMS", partner_ref: "R", status: "SUCCESS", amount, bankTxnId: "7304969688027",
       payment_mode: mode, gateway_response: JSON.stringify({ serviceCharge: fee, gst, transactionDate: "2026-12-16 10:28:15" }) });
@@ -356,6 +383,7 @@ describe("partner status", () => {
     expect(res.body.settlement).toMatchObject({ settled: false, stage: "CLEARING", label: "In clearing" });
     // Settled but not paid out, last asked 10 hours ago: SBI is asked again (the payout is still to come).
     const settled = order("Transaction Settled", 600);
+    controller._bankChecks.clear(); // each step stands for a poll hours later, outside the 30-second window
     service.getPartnerOrder.mockResolvedValueOnce(settled).mockResolvedValueOnce(settled);
     service.verifyTransactionWithBank.mockResolvedValueOnce(settled);
     res = await signed("GET", `/api/payment/partner/status/${ORDER}`);
@@ -368,6 +396,7 @@ describe("partner status", () => {
     expect(service.verifyTransactionWithBank).not.toHaveBeenCalled();
     expect(res.body.settlement).toMatchObject({ paid_out: true, category: "PAID_OUT" });
     // SBI unreachable: the last known stage is still returned.
+    controller._bankChecks.clear();
     service.getPartnerOrder.mockResolvedValueOnce(order("Transaction Hold", 120));
     service.verifyTransactionWithBank.mockRejectedValueOnce(new Error("timeout"));
     res = await signed("GET", `/api/payment/partner/status/${ORDER}`);
@@ -497,6 +526,28 @@ describe("key rotation and published keys", () => {
   const payDir = path.join(KEY_DIR, "pay");
   afterEach(() => {
     for (const f of [path.join(examsDir, "sign.next.pub.pem"), path.join(payDir, "enc.next.pem"), path.join(payDir, "sign.next.pem")]) fs.rmSync(f, { force: true });
+  });
+
+  test("key files are parsed once and looked at again only after the re-check interval", () => {
+    const { partnerConfig } = require("../src/utils/partnerAuth");
+    const before = process.env.PARTNER_KEY_RECHECK_MS;
+    process.env.PARTNER_KEY_RECHECK_MS = "60000";
+    try {
+      partnerConfig("EXAMS"); // fills the cache
+      const reads = jest.spyOn(fs, "readFileSync");
+      const stats = jest.spyOn(fs, "statSync");
+      for (let i = 0; i < 5; i++) expect(partnerConfig("EXAMS").keys.sign[0].kid).toBe(keyId(PARTNER_KEYS.EXAMS.sign.publicKey));
+      expect(reads).not.toHaveBeenCalled();
+      expect(stats).not.toHaveBeenCalled();
+      // A key installed during the window is picked up at the next re-check.
+      fs.writeFileSync(path.join(examsDir, "sign.next.pub.pem"), pem(PARTNER_KEYS.INTRUDER.sign.publicKey, "spki"));
+      expect(partnerConfig("EXAMS").keys.sign).toHaveLength(1);
+      process.env.PARTNER_KEY_RECHECK_MS = "0";
+      expect(partnerConfig("EXAMS").keys.sign).toHaveLength(2);
+      reads.mockRestore(); stats.mockRestore();
+    } finally {
+      process.env.PARTNER_KEY_RECHECK_MS = before;
+    }
   });
 
   test("a partner's next signing key is accepted alongside the current one, and only once installed", async () => {

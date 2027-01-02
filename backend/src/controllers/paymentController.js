@@ -28,6 +28,30 @@ function settlementDue(order) {
   return !Number.isFinite(last) || Date.now() - last >= settlementRecheckMs();
 }
 
+// Partner status polls: SBI is asked about one order at most once per PARTNER_STATUS_BANK_CHECK_SECONDS (default 30).
+// A poll that arrives while that order's check is running waits for the same answer; polls in between are answered
+// from the database, which the sweep and SBI's own callbacks keep current. This keeps partner polling off SBI.
+const bankChecks = new Map(); // merchantTxnId -> { at, running }
+const bankCheckWindowMs = () => {
+  const n = Number(process.env.PARTNER_STATUS_BANK_CHECK_SECONDS);
+  return (Number.isFinite(n) && n >= 0 ? n : 30) * 1000;
+};
+/** Resolves true when SBI was asked (the order may have changed: read it again), false when the poll was answered from the database. */
+function throttledBankCheck(id) {
+  const now = Date.now(), windowMs = bankCheckWindowMs();
+  const entry = bankChecks.get(id);
+  if (entry?.running) return entry.running;
+  if (entry && now - entry.at < windowMs) return Promise.resolve(false);
+  if (bankChecks.size >= 5000) {
+    for (const [key, value] of bankChecks) if (!value.running && now - value.at >= windowMs) bankChecks.delete(key);
+  }
+  const running = paymentService.verifyTransactionWithBank(id).then(() => true)
+    .finally(() => bankChecks.set(id, { at: Date.now(), running: null }));
+  bankChecks.set(id, { at: now, running });
+  return running;
+}
+exports._bankChecks = bankChecks;
+
 function bankReference(gatewayResponse) {
   try {
     const value = JSON.parse(gatewayResponse || "{}").bankReferenceNumber;
@@ -228,16 +252,18 @@ exports.partnerStatus = async (req, res) => {
     let order = /^JNTUGV[a-z0-9]{1,64}$/i.test(id) ? await paymentService.getPartnerOrder(id) : null;
     if (!order || order.partner_id !== partner.id) return partnerReply(res, partner, 404, { error: "Order not found.", code: "ORDER_NOT_FOUND" });
     if (["INITIATED", "PENDING"].includes(order.status)) {
-      await paymentService.verifyTransactionWithBank(id).catch(err =>
-        logger.warn("partner.status.bank_check_failed", { errorName: err.name, errorCode: err.code }));
-      order = await paymentService.getPartnerOrder(id);
+      const asked = await throttledBankCheck(id).catch(err => {
+        logger.warn("partner.status.bank_check_failed", { errorName: err.name, errorCode: err.code });
+        return true; // a failed check may still have changed the order: read it again
+      });
+      if (asked) order = (await paymentService.getPartnerOrder(id)) || order;
     } else if (settlementDue(order)) {
       // Paid, not settled yet: ask SBI for the current clearance stage (throttled per order).
-      const checked = await paymentService.verifyTransactionWithBank(id).catch(err => {
+      const asked = await throttledBankCheck(id).catch(err => {
         logger.warn("partner.status.settlement_check_failed", { errorName: err.name, errorCode: err.code });
-        return null;
+        return false;
       });
-      if (checked) order = (await paymentService.getPartnerOrder(id)) || order;
+      if (asked) order = (await paymentService.getPartnerOrder(id)) || order;
     }
     return partnerReply(res, partner, 200, {
       merchantTxnId: order.merchantTxnId,

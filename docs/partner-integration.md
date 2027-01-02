@@ -344,7 +344,9 @@ The encrypted reply's `data`:
 
 The charge fields mean the same as in the result (section 5). `atrn` is SBI ePay's transaction reference: store it and use it to verify or reconcile the payment with SBI ePay.
 `bank_reference` is only the payer's bank's own number (UPI / NEFT / card reference), not a verification number. Open
-orders are re-checked with SBI on each call. Use it when the student never comes back, and in a daily reconciliation job.
+orders are re-checked with SBI, at most once per order every 30 seconds: a call in between is answered with what the
+portal already holds (kept current by SBI's notifications and the portal's own checks), so polling more often than every
+30 seconds gains nothing. Use it when the student never comes back, and in a daily reconciliation job.
 
 ### Settlement
 

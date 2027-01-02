@@ -81,7 +81,27 @@ function keyId(publicKey) {
   return createHash("sha256").update(JSON.stringify({ crv, kty, x, y })).digest("base64url");
 }
 
+// Parsed keys stay in memory. Each key file is looked at again at most every PARTNER_KEY_RECHECK_MS (default 5 s)
+// and parsed again only when it changed, so a key installed or rotated on disk takes effect within seconds, no restart.
+const keyCache = new Map(); // file -> { checkedAt, stamp, value }
+const keyRecheckMs = () => {
+  const n = Number(process.env.PARTNER_KEY_RECHECK_MS);
+  return Number.isFinite(n) && n >= 0 ? n : 5000;
+};
+
 function readKey(file, isPrivate) {
+  const now = Date.now();
+  const hit = keyCache.get(file);
+  if (hit && now - hit.checkedAt < keyRecheckMs()) return hit.value;
+  let stamp = null;
+  try { const s = fs.statSync(file); stamp = `${s.ino}:${s.size}:${s.mtimeMs}`; } catch { stamp = null; }
+  if (hit && hit.stamp === stamp) { hit.checkedAt = now; return hit.value; }
+  const value = stamp === null ? null : parseKey(file, isPrivate);
+  keyCache.set(file, { checkedAt: now, stamp, value });
+  return value;
+}
+
+function parseKey(file, isPrivate) {
   let pem;
   try { pem = fs.readFileSync(file, "utf8"); } catch { return null; }
   const key = isPrivate ? createPrivateKey(pem) : createPublicKey(pem);

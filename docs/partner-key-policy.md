@@ -83,7 +83,7 @@ If a private key may have been exposed (copied off its server, sent by email or 
 compromised) or is lost:
 
 1. **Revoke at once:** for a partner key, `partner-keys.js remove-partner <ID>` (the partner is switched off
-   immediately, no restart needed); for a payment portal key, rotate it as an emergency (section 5, without waiting).
+   within 5 seconds, no restart needed); for a payment portal key, rotate it as an emergency (section 5, without waiting).
 2. Inform the Software Development Cell and the partner's technical contact the same day.
 3. Create new key pairs, exchange and confirm them (sections 2–3), and switch the partner back on.
 4. Check the payment log for requests signed with the affected key since the possible exposure, and reconcile those
