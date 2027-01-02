@@ -126,3 +126,6 @@ docs/private/
 
 # Partner portal key pairs (private keys never in Git)
 backend/keys/
+# Deploy workflow: packages being installed, and the previous ones kept for a rollback
+.stage/
+node_modules.prev/

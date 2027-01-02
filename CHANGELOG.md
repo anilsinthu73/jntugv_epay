@@ -4,6 +4,16 @@ All notable changes to the JNTU-GV e-Payment Portal. Dates are in IST. The produ
 
 ## Unreleased
 
+### Clearance stage kept current; re-check and deploy fixes (2 Jan 2027)
+- Paid orders that SBI has not settled are re-checked every 2 hours (was 24), so the admin panel, the reports
+  and the CSV show SBI's real stage (In Clearing, Sighted, Settled, Paid Out) within hours. Set with
+  `PAYMENT_CLEARANCE_RECHECK_HOURS`; the payment page says the interval in force.
+- A dropped connection to SBI's status service is tried once more after 1.5 s; if SBI still cannot be reached,
+  the admin re-check says so ("did not answer (network)") instead of "SBI could not confirm the order".
+- Deploy workflow: a push of a commit that is already live (released by hand) does nothing, and packages are
+  reinstalled only when a lockfile changed, into a side folder swapped in afterwards. `npm ci` in place had
+  removed the running backend's packages for a few seconds, failing one partner checkout (MODULE_NOT_FOUND).
+
 ### Admin payments: search by roll number or name, filter by certificate type
 - A "Search by" choice beside the search box: Anything (as before: order no., ATRN, roll / application no.,
   partner reference, name), Roll / application no. only, or Student name only. Both match part of the text.

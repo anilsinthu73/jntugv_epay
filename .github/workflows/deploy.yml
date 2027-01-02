@@ -77,14 +77,42 @@ jobs:
             fi
 
             PREV=$(git rev-parse HEAD)
+            # Released by hand already (main fast-forwarded, built and restarted on the server): nothing to do.
+            # Without this the push that follows a manual release would reinstall and restart a second time.
+            if [ "$PREV" = "$DEPLOY_SHA" ]; then
+              echo "$(git rev-parse --short HEAD) is already live. Nothing deployed."; exit 0
+            fi
             git fetch --quiet origin main
             # Deploy exactly the commit that passed the tests; refuse anything that is not a fast-forward.
             git merge --ff-only "$DEPLOY_SHA"
             echo "Deploying $(git rev-parse --short HEAD) (was $(git rev-parse --short "$PREV"))"
 
+            # Packages: reinstalled only when the lockfile changed, and never in place. "npm ci" deletes
+            # node_modules first, so installing under the running backend made requests fail with
+            # MODULE_NOT_FOUND (2 Jan 2027). Install into a side folder, then swap it in with two renames.
+            packages() {
+              dir=$1
+              if [ -d "$dir/node_modules" ] && git diff --quiet "$PREV" HEAD -- "$dir/package-lock.json"; then
+                echo "$dir: packages unchanged"; return 0
+              fi
+              rm -rf "$dir/.stage"; mkdir "$dir/.stage"
+              cp "$dir/package.json" "$dir/package-lock.json" "$dir/.stage/"
+              npm --prefix "$dir/.stage" ci --no-audit --no-fund
+              rm -rf "$dir/node_modules.prev"
+              [ -d "$dir/node_modules" ] && mv "$dir/node_modules" "$dir/node_modules.prev"
+              mv "$dir/.stage/node_modules" "$dir/node_modules"
+              rm -rf "$dir/.stage"
+            }
+            # Rollback: put back the packages the previous version ran with, if they were swapped.
+            restore_packages() {
+              for dir in backend frontend; do
+                if [ -d "$dir/node_modules.prev" ]; then rm -rf "$dir/node_modules"; mv "$dir/node_modules.prev" "$dir/node_modules"; fi
+              done
+            }
+
             release() {
-              npm --prefix backend ci --no-audit --no-fund
-              npm --prefix frontend ci --no-audit --no-fund
+              packages backend
+              packages frontend
               # Build beside the live site and swap, so the site is never served half-built.
               rm -rf frontend/dist.next
               (cd frontend && npx vite build --outDir dist.next --emptyOutDir)
@@ -113,6 +141,7 @@ jobs:
             echo "Health check failed after deploy. Rolling back to $(git rev-parse --short "$PREV")."
             pm2 logs jntugv-epay-backend --lines 40 --nostream || true
             git reset --hard "$PREV"
+            restore_packages
             release
             if healthy; then echo "Rolled back; site is on the previous version."; else echo "ROLLBACK ALSO UNHEALTHY: check the server now."; fi
             exit 1

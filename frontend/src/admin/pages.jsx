@@ -336,7 +336,9 @@ export function PaymentDetail({ user }) {
                 <dt>SBI status</dt><dd>{bank?.bankStatus ? `${bank.bankStatus}${bank.statusDescription ? ` · ${bank.statusDescription}` : ""}` : bank?.statusDescription || "—"}</dd>
                 <dt>Last checked with SBI</dt><dd>{bank?.verifiedAt ? when(bank.verifiedAt) : "—"}</dd>
               </dl>
-              {!settlement?.settled && <p className="adm-muted adm-small">The portal asks SBI again once a day for 10 days, and partner status checks at most hourly.</p>}
+              {!settlement?.settled && <p className="adm-muted adm-small">{state.data.recheck?.days
+                ? `The portal asks SBI again every ${state.data.recheck.hours === 1 ? "hour" : `${state.data.recheck.hours} hours`} until SBI settles it (for ${state.data.recheck.days} days); press Re-check with SBI for the stage right now.`
+                : "The portal no longer follows paid orders to settlement; press Re-check with SBI for the stage right now."}</p>}
             </section>
           )}
           {charges && (

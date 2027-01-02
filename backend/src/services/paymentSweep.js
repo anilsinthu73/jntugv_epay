@@ -30,7 +30,8 @@ const settings = (env = process.env) => ({
   pendingDays: positive(env.PAYMENT_PENDING_RECHECK_DAYS, 7),
   // PAYMENT_CLEARANCE_DAYS=off stops following paid orders to settlement.
   clearanceDays: env.PAYMENT_CLEARANCE_DAYS === "off" ? 0 : positive(env.PAYMENT_CLEARANCE_DAYS, 10),
-  clearanceHours: positive(env.PAYMENT_CLEARANCE_RECHECK_HOURS, 24),
+  // Every 2 hours by default, so the panel and reconciliation follow SBI's stage within hours, not a day later.
+  clearanceHours: positive(env.PAYMENT_CLEARANCE_RECHECK_HOURS, 2),
   retentionDays: env.ABANDONED_ORDER_RETENTION_DAYS ? Math.max(positive(env.ABANDONED_ORDER_RETENTION_DAYS, 0), 30) : null,
   pauseMs: env.PAYMENT_SWEEP_PAUSE_MS === undefined ? 1000 : Number(env.PAYMENT_SWEEP_PAUSE_MS),
   retryMinutes: 60,

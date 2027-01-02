@@ -749,3 +749,21 @@ describe("search by roll or name, and the certificate type filter (2 Jan 2027)",
     expect(where[Op.and]).toHaveLength(2);
   });
 });
+
+describe("re-check with SBI (2 Jan 2027)", () => {
+  test("an unreachable SBI gets its own message, and the payment page says how often the portal re-checks", async () => {
+    const paymentService = require("../src/services/paymentService");
+    user.role = "admin";
+    const cookie = cookieOf(await login());
+    db.Payment.findOne.mockResolvedValue({ status: "SUCCESS", bankTxnId: "A1", payment_mode: "DC" });
+    paymentService.verifyTransactionWithBank.mockRejectedValueOnce(Object.assign(new Error("SBI status service unreachable"), { code: "SBI_UNREACHABLE" }));
+    let res = await request(app).post("/api/admin/payments/JNTUGVabc1/verify").set("Cookie", cookie).set("X-Admin-Request", "1");
+    expect(res.body.error).toMatch(/did not answer \(network\)/);
+    paymentService.verifyTransactionWithBank.mockRejectedValueOnce(new Error("Bank inquiry did not confirm the original order"));
+    res = await request(app).post("/api/admin/payments/JNTUGVabc1/verify").set("Cookie", cookie).set("X-Admin-Request", "1");
+    expect(res.body.error).toBe("SBI could not confirm the order right now.");
+    db.Payment.findOne.mockResolvedValue({ merchantTxnId: "JNTUGVabc1", transaction_id: 9, payment_category: "ADMISSION", status: "SUCCESS", amount: "100.00", gateway_response: null });
+    res = await request(app).get("/api/admin/payments/JNTUGVabc1").set("Cookie", cookie);
+    expect(res.body.recheck).toEqual({ hours: 2, days: 10 });
+  });
+});

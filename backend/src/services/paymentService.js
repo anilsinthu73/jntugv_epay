@@ -509,12 +509,29 @@ exports.queryBankStatus = async (merchantTxnId, amount) => {
     aggregatorId: process.env.SBI_AGGREGATOR_ID || "SBIEPAY",
     merchantId,
   });
-  const response = await fetch(process.env.SBI_STATUS_QUERY_URL || STATUS_QUERY_URL, {
+  const ask = () => fetch(process.env.SBI_STATUS_QUERY_URL || STATUS_QUERY_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
     signal: AbortSignal.timeout(20000),
   });
+  let response;
+  try {
+    response = await ask();
+  } catch (error) {
+    // fetch throws a TypeError when the connection fails (reset, DNS, TLS): try once more after a short pause.
+    if (error.name !== "TypeError") throw error;
+    logger.warn("payment.bank_query.retry", { errorName: error.name, cause: error.cause?.code || error.cause?.name || null });
+    await new Promise(r => setTimeout(r, exports._retryPauseMs));
+    try {
+      response = await ask();
+    } catch (again) {
+      const unreachable = new Error("SBI status service unreachable");
+      unreachable.code = "SBI_UNREACHABLE";
+      unreachable.cause = again;
+      throw unreachable;
+    }
+  }
   if (!response.ok) throw new Error(`SBI status query returned HTTP ${response.status}`);
   const text = (await response.text()).trim();
   const parts = text.split("|");
@@ -550,6 +567,8 @@ exports.queryBankStatus = async (merchantTxnId, amount) => {
     },
   };
 };
+
+exports._retryPauseMs = 1500;
 
 function clean(value) {
   const text = String(value ?? "").trim();

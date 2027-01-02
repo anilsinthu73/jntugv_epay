@@ -18,6 +18,7 @@ const { livePaymentsEnabled } = require("../config/production");
 const { publicServices } = require("../config/services");
 const { paymentCharges, settlementOf } = require("../utils/charges");
 const logBuffer = require("../utils/logBuffer");
+const sweep = require("../services/paymentSweep");
 const { degreeDocuments: CERTIFICATE_TYPES } = require("../config/programmes.json");
 
 // A certificate order's type (PC, MOI, ...) is kept in certificate_fee_details, not on the payment row,
@@ -303,8 +304,14 @@ exports.payment = wrap(async (req, res) => {
   order.is_test = Boolean(order.is_test);
   if (order.is_test) order.test_fee = testFeeOf(order.remarks);
   res.json({ order, bank, clearance: clearanceOf(order.status, bank?.statusDescription),
-    charges: p.status === "SUCCESS" ? paymentCharges(p) : null, settlement: settlementOf(p), ...(history ? { history } : {}) });
+    charges: p.status === "SUCCESS" ? paymentCharges(p) : null, settlement: settlementOf(p), recheck: recheckPlan(), ...(history ? { history } : {}) });
 });
+
+// How often the sweep asks SBI about a paid order that is not settled yet (services/paymentSweep.js).
+function recheckPlan() {
+  const { clearanceHours, clearanceDays } = sweep.settings();
+  return { hours: clearanceHours, days: clearanceDays };
+}
 
 exports.verifyPayment = wrap(async (req, res) => {
   const id = req.params.merchantTxnId;
@@ -312,10 +319,12 @@ exports.verifyPayment = wrap(async (req, res) => {
   const before = await Payment.findOne({ where: { merchantTxnId: id }, attributes: ["status"], raw: true });
   if (!before) return res.status(404).json({ error: "Order not found.", code: "ORDER_NOT_FOUND" });
   let result, error = null;
-  try { result = await paymentService.verifyTransactionWithBank(id); } catch (err) { error = err.message; }
+  try { result = await paymentService.verifyTransactionWithBank(id); } catch (err) { error = err; }
   const after = await Payment.findOne({ where: { merchantTxnId: id }, attributes: ["status", "bankTxnId", "payment_mode"], raw: true });
   await audit(req, req.admin.username, "payment.verify", `${id} ${before.status} -> ${after.status}${error ? " (bank check failed)" : ""}`);
-  res.json({ before: before.status, after: after.status, bankRecord: result?.bankRecord !== false, atrn: after.bankTxnId, error: error ? "SBI could not confirm the order right now." : null });
+  res.json({ before: before.status, after: after.status, bankRecord: result?.bankRecord !== false, atrn: after.bankTxnId, error: !error ? null : error.code === "SBI_UNREACHABLE"
+      ? "SBI's status service did not answer (network). Nothing changed; try again in a minute."
+      : "SBI could not confirm the order right now." });
 });
 
 /* ---------------------------- reports ---------------------------- */

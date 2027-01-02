@@ -63,6 +63,24 @@ describe("bank status rules", () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, text: async () => packet.replace(id, "JNTUGVother") });
     await expect(service.queryBankStatus(id, "7500")).rejects.toThrow();
   });
+
+  test("a dropped connection to SBI is tried once more; twice unreachable is reported as SBI_UNREACHABLE", async () => {
+    process.env.SBI_MERCHANT_ID = "1000356";
+    service.queryBankStatus.mockRestore?.();
+    service._retryPauseMs = 0;
+    const packet = `1000356|NA|No Records Found|NA|NA|NA|${id}|NA|No Records Found|NA|NA|NA|NA|NA|1000356|0.00^0.00||||||||||`;
+    const dropped = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+    global.fetch = jest.fn().mockRejectedValueOnce(dropped).mockResolvedValueOnce({ ok: true, text: async () => packet });
+    await expect(service.queryBankStatus(id, "7500")).resolves.toEqual({ orderRefNumber: id, notFound: true });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    global.fetch = jest.fn().mockRejectedValue(dropped);
+    await expect(service.queryBankStatus(id, "7500")).rejects.toMatchObject({ code: "SBI_UNREACHABLE" });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    const timeout = Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    global.fetch = jest.fn().mockRejectedValue(timeout);
+    await expect(service.queryBankStatus(id, "7500")).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(global.fetch).toHaveBeenCalledTimes(1); // a 20-second timeout is not repeated
+  });
 });
 
 describe("cancel on the payment page", () => {
@@ -148,7 +166,7 @@ describe("sweep", () => {
     expect(pending.status).toBe("PENDING");
   });
 
-  test("paid orders are followed until SBI settles them, once a day, and stay SUCCESS", async () => {
+  test("paid orders are followed until SBI settles them, every 2 hours, and stay SUCCESS", async () => {
     const env = { PAYMENT_SWEEP_PAUSE_MS: "0" };
     Payment.findAll.mockResolvedValueOnce([]).mockResolvedValueOnce([{ merchantTxnId: "JNTUGVpaid", status: "SUCCESS" }]);
     verify().mockResolvedValueOnce({ merchantTxnId: "JNTUGVpaid", status: "SUCCESS" });
@@ -158,7 +176,7 @@ describe("sweep", () => {
     expect(q.where.status).toBe("SUCCESS");
     const sym = Object.getOwnPropertySymbols;
     expect(sym(q.where.createdAt).map(s => q.where.createdAt[s].getTime())).toEqual([NOW - 10 * 86400000]);
-    expect(sym(q.where.updatedAt).map(s => q.where.updatedAt[s].getTime())).toEqual([NOW - 24 * 3600000]);
+    expect(sym(q.where.updatedAt).map(s => q.where.updatedAt[s].getTime())).toEqual([NOW - 2 * 3600000]);
     const sql = sym(q.where).map(s => q.where[s])[0][0].val;
     expect(sql).toMatch(/NOT IN \('Transaction Settled', 'Transaction Paid Out'\)/);
     expect(Payment.update).not.toHaveBeenCalled();
